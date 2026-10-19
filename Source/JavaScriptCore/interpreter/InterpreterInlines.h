@@ -201,7 +201,20 @@ inline void UnwindFunctorBase::copyCalleeSavesToEntryFrameCalleeSavesBuffer(Stac
         if (dontCopyRegisters.contains(currentEntry.reg(), IgnoreVectors))
             continue;
         int8_t bufferSlot = m_vmCalleeSaveBufferSlotsByRegIndex[currentEntry.reg().index()];
+#if CPU(PPC64)
+        if (bufferSlot < 0) {
+            // ELFv2 makes r14-r31 callee-saved, but the VM only models r14-r23.
+            // r24-r30 are scratch to the VM and saved at every C-to-VM entry; Air
+            // saves them only because it can be called from C. Since the
+            // Air-generated callee is only expected to preserve the VM callee-saves
+            // when called from the VM, it is correct to drop them.
+            Reg reg = currentEntry.reg();
+            RELEASE_ASSERT(reg.isGPR() && reg.gpr() >= PPC64Registers::r24 && reg.gpr() <= PPC64Registers::r30);
+            continue;
+        }
+#else
         RELEASE_ASSERT(bufferSlot >= 0);
+#endif
         record->calleeSaveRegistersBuffer[bufferSlot] = *(frame + currentEntry.offsetAsIndex());
     }
 #else

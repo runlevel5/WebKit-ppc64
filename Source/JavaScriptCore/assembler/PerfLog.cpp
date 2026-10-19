@@ -91,6 +91,8 @@ static constexpr uint32_t elfMachine = 0x3E;
 static constexpr uint32_t elfMachine = 0xB7;
 #elif CPU(RISCV64)
 static constexpr uint32_t elfMachine = 0xF3;
+#elif CPU(PPC64)
+static constexpr uint32_t elfMachine = 0x15; // EM_PPC64 per /usr/include/elf.h
 #endif
 
 } // namespace Constants

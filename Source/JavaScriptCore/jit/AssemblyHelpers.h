@@ -248,7 +248,7 @@ public:
 
     void emitSaveThenMaterializeTagRegisters()
     {
-#if CPU(ARM64) || CPU(RISCV64)
+#if CPU(ARM64) || CPU(RISCV64) || CPU(PPC64)
         pushPair(GPRInfo::numberTagRegister, GPRInfo::notCellMaskRegister);
 #else
         push(GPRInfo::numberTagRegister);
@@ -259,7 +259,7 @@ public:
 
     void emitRestoreSavedTagRegisters()
     {
-#if CPU(ARM64) || CPU(RISCV64)
+#if CPU(ARM64) || CPU(RISCV64) || CPU(PPC64)
         popPair(GPRInfo::numberTagRegister, GPRInfo::notCellMaskRegister);
 #else
         pop(GPRInfo::notCellMaskRegister);
@@ -451,6 +451,47 @@ public:
     ALWAYS_INLINE void restoreReturnAddressBeforeReturn(Address address)
     {
         loadPtr(address, linkRegister);
+    }
+#endif
+
+#if CPU(PPC64)
+    // As on ARM64/RISCV64: [fp] = caller fp, [fp+8] = return pc. The return
+    // address arrives in LR and is spilled through a scratch register.
+    void emitFunctionPrologue()
+    {
+        sub64(TrustedImm32(16), stackPointerRegister);
+        store64(framePointerRegister, Address(stackPointerRegister));
+        moveFromLR(dataTempRegister);
+        store64(dataTempRegister, Address(stackPointerRegister, 8));
+        move(stackPointerRegister, framePointerRegister);
+    }
+
+    void emitFunctionEpilogueWithEmptyFrame()
+    {
+        load64(Address(stackPointerRegister, 8), dataTempRegister);
+        moveToLR(dataTempRegister);
+        load64(Address(stackPointerRegister), framePointerRegister);
+        add64(TrustedImm32(16), stackPointerRegister);
+    }
+
+    void emitFunctionEpilogue()
+    {
+        move(framePointerRegister, stackPointerRegister);
+        emitFunctionEpilogueWithEmptyFrame();
+    }
+
+    ALWAYS_INLINE void preserveReturnAddressAfterCall(RegisterID reg)
+    {
+        moveFromLR(reg);
+    }
+    ALWAYS_INLINE void restoreReturnAddressBeforeReturn(RegisterID reg)
+    {
+        moveToLR(reg);
+    }
+    ALWAYS_INLINE void restoreReturnAddressBeforeReturn(Address address)
+    {
+        load64(address, dataTempRegister);
+        moveToLR(dataTempRegister);
     }
 #endif
 
@@ -939,7 +980,7 @@ public:
             GPRInfo::regT13,
             GPRInfo::regT14,
             GPRInfo::regT15,
-#elif CPU(X86_64)
+#elif CPU(X86_64) || CPU(PPC64)
             GPRInfo::regT6,
             GPRInfo::regT7,
 #elif CPU(RISCV64)
@@ -1641,7 +1682,7 @@ public:
     }
 
 #if ENABLE(WEBASSEMBLY)
-#if CPU(ARM64) || CPU(X86_64) || CPU(RISCV64)
+#if CPU(ARM64) || CPU(X86_64) || CPU(RISCV64) || CPU(PPC64)
     JumpList checkWasmStackOverflow(GPRReg instanceGPR, TrustedImm32, GPRReg framePointerGPR);
 #endif
 #endif

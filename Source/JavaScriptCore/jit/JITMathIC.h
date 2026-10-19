@@ -70,6 +70,12 @@ public:
     bool generateInline(CCallHelpers& jit, MathICGenerationState& state, JITType jitType, bool shouldEmitProfiling = true)
     {
         jit.padBeforePatch(); // Make sure that the first patchable jump below is aligned, but don't count alignment in the inline size.
+#if CPU(PPC64)
+        // generateOutOfLine() overwrites this inline code with a jump slot, which
+        // needs patchableJumpSize() bytes after linking: keep branch compaction
+        // from shrinking the jumps in here.
+        CCallHelpers::FixedSizeJumpScope fixedSizeJumps(jit);
+#endif
         state.fastPathStart = jit.label();
         size_t startSize = jit.m_assembler.buffer().codeSize();
 

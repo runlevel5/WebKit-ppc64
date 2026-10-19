@@ -41,8 +41,14 @@ struct Node;
 // Provides for the OSR exit profiling functionality that is common between the DFG
 // and the FTL.
 
-static_assert(isARM64() || isX86_64());
+static_assert(isARM64() || isX86_64() || isPPC64());
+#if CPU(PPC64)
+// A near call is an eight-instruction slot that ends at the return address, the same size as the
+// jump slot that replaces it.
+static constexpr size_t osrExitEntranceSize = 8 * sizeof(uint32_t);
+#else
 static constexpr size_t osrExitEntranceSize = isARM64() ? 4 : 5;
+#endif
 static_assert(osrExitEntranceSize >= static_cast<size_t>(MacroAssembler::AssemblerType_T::maxJumpReplacementSize()));
 
 struct OSRExitBase {

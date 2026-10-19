@@ -411,7 +411,7 @@ JSC_DECLARE_NOEXCEPT_JIT_OPERATION(operationExceptionFuzzWithCallFrame, void, (V
 JSC_DECLARE_NOEXCEPT_JIT_OPERATION(operationRetrieveAndClearExceptionIfCatchable, JSCell*, (VM*));
 JSC_DECLARE_JIT_OPERATION(operationInstanceOfCustom, size_t, (JSGlobalObject*, EncodedJSValue encodedValue, JSObject* constructor, EncodedJSValue encodedHasInstance));
 
-#if CPU(ARM64) || CPU(X86_64)
+#if CPU(ARM64) || CPU(X86_64) || CPU(PPC64)
 JSC_DECLARE_JIT_OPERATION(operationIteratorNextTryFast, UGPRPair, (JSGlobalObject*, JSObject*, JSCell*, void*));
 JSC_DECLARE_JIT_OPERATION(operationIteratorNextFastArray, UGPRPair, (JSGlobalObject*, EncodedJSValue iterable, EncodedJSValue* indexInFrame, void*));
 JSC_DECLARE_JIT_OPERATION(operationIteratorNextFastString, UGPRPair, (JSGlobalObject*, JSString*, EncodedJSValue* indexInFrame, void*));

@@ -126,7 +126,7 @@ macro cCall2(function)
     checkStackPointerAlignment(scratch, 0xbad0c002)
     if C_LOOP
         cloopCallSlowPath function, a0, a1
-    elsif X86_64 or ARM64 or ARM64E or RISCV64
+    elsif X86_64 or ARM64 or ARM64E or RISCV64 or PPC64
         call function
     else
         error
@@ -150,7 +150,7 @@ macro cCall3(function)
     checkStackPointerAlignment(scratch, 0xbad0c003)
     if C_LOOP
         cloopCallSlowPath3 function, a0, a1, a2
-    elsif X86_64 or ARM64 or ARM64E or RISCV64
+    elsif X86_64 or ARM64 or ARM64E or RISCV64 or PPC64
         call function
     else
         error
@@ -167,7 +167,7 @@ macro cCall4(function)
     checkStackPointerAlignment(scratch, 0xbad0c004)
     if C_LOOP
         cloopCallSlowPath4 function, a0, a1, a2, a3
-    elsif X86_64 or ARM64 or ARM64E or RISCV64
+    elsif X86_64 or ARM64 or ARM64E or RISCV64 or PPC64
         call function
     else
         error
@@ -176,6 +176,7 @@ end
 
 macro doVMEntry(makeCall)
     functionPrologue()
+    pushCalleeSaves()
 
     const entry = a0
     const vm = a1
@@ -307,6 +308,7 @@ macro doVMEntry(makeCall)
 
     subp cfr, CalleeRegisterSaveSize, sp
 
+    popCalleeSaves()
     functionEpilogue()
     ret
 end
@@ -331,6 +333,7 @@ _llint_throw_stack_overflow_error_from_vm_entry:
     move ValueUndefined, r0
 
     subp cfr, CalleeRegisterSaveSize, sp
+    popCalleeSaves()
     functionEpilogue()
     ret
 
@@ -390,15 +393,18 @@ op(llint_handle_uncaught_exception, macro ()
     move ValueUndefined, r0
 
     subp cfr, CalleeRegisterSaveSize, sp
+    popCalleeSaves()
     functionEpilogue()
     ret
 end)
 
 op(llint_get_host_call_return_value, macro ()
     functionPrologue()
+    pushCalleeSaves()
     loadp Callee[cfr], t0
     convertJSCalleeToVM(t0)
     loadq VM::encodedHostCallReturnValue[t0], t0
+    popCalleeSaves()
     functionEpilogue()
     ret
 end)

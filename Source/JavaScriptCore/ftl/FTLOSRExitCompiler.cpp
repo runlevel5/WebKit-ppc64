@@ -337,7 +337,16 @@ static MacroAssemblerCodeRef<OSRExitPtrTag> compileStub(VM& vm, unsigned exitID,
                 CCallHelpers::TrustedImmPtr(materializationArguments));
             jit.prepareCallOperation(vm);
             jit.move(CCallHelpers::TrustedImmPtr(tagCFunction<OperationPtrTag>(operationMaterializeObjectInOSR)), GPRInfo::nonArgGPR0);
+#if CPU(PPC64)
+            // An ELFv2 callee writes its linkage area and parameter save area in
+            // the caller's frame, and B3's sp here may have no call arg area
+            // below live stack slots that the recoveries still read.
+            jit.makeSpaceOnStackForCCall();
+#endif
             jit.call(GPRInfo::nonArgGPR0, OperationPtrTag);
+#if CPU(PPC64)
+            jit.reclaimSpaceOnStackForCCall();
+#endif
             jit.storePtr(GPRInfo::returnValueGPR, materializationToPointer.get(materialization));
 
             // Let everyone know that we're done.
@@ -367,7 +376,14 @@ static MacroAssemblerCodeRef<OSRExitPtrTag> compileStub(VM& vm, unsigned exitID,
             CCallHelpers::TrustedImmPtr(materializationArguments));
         jit.prepareCallOperation(vm);
         jit.move(CCallHelpers::TrustedImmPtr(tagCFunction<OperationPtrTag>(operationPopulateObjectInOSR)), GPRInfo::nonArgGPR0);
+#if CPU(PPC64)
+        // See the comment on the operationMaterializeObjectInOSR call above.
+        jit.makeSpaceOnStackForCCall();
+#endif
         jit.call(GPRInfo::nonArgGPR0, OperationPtrTag);
+#if CPU(PPC64)
+        jit.reclaimSpaceOnStackForCCall();
+#endif
     }
 
     // Save all state from wherever the exit data tells us it was, into the appropriate place in

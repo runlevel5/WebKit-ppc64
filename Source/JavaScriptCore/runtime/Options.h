@@ -175,7 +175,7 @@ private:
     static unsigned defaultThreadPoolCapacity();
     static unsigned computeNumberOfWorkerThreads(int maxNumberOfWorkerThreads, int minimum = 1);
     static constexpr bool jitEnabledByDefault() { return isAddress64Bit(); }
-    static constexpr bool ipintEnabledByDefault() { return isARM64() || isARM64E() || isX86_64(); }
+    static constexpr bool ipintEnabledByDefault() { return isARM64() || isARM64E() || isX86_64() || isPPC64(); }
     static double defaultQuickDFGTierUpThresholdFactor()
     {
 #if PLATFORM(MAC)

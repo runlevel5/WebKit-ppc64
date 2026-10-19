@@ -412,6 +412,14 @@ if (COMPILER_IS_GCC_OR_CLANG)
                 # Swift's clang importer.
                 # FIXME: Consider passing -sanitize=address to swift.
                 webkit_add_compile_definitions(__SANITIZE_ADDRESS__)
+                # JSC's conservative GC scans the machine stack from the address of a local up to the
+                # stack origin. ASan's use-after-return detection moves locals to a separate "fake
+                # stack", so the scan would start there (and never see the values it holds).
+                if (COMPILER_IS_CLANG)
+                    add_compile_options(-fsanitize-address-use-after-return=never)
+                else ()
+                    add_compile_options(--param=asan-use-after-return=0)
+                endif ()
             elseif (${SANITIZER} MATCHES "undefined")
                 # Please keep these options synchronized with WK_UNDEFINED_BEHAVIOR_SANITIZER_OTHER_CFLAGS_YES in Configurations/Sanitizers.xcconfig
                 WEBKIT_PREPEND_GLOBAL_COMPILER_FLAGS("-fno-omit-frame-pointer -fno-delete-null-pointer-checks -fno-optimize-sibling-calls")

@@ -847,12 +847,16 @@ void Options::notifyOptionsChanged()
 #if !CPU(X86_64) && !CPU(ARM64)
     Options::useConcurrentGC() = false;
     Options::forceUnlinkedDFG() = false;
+#if !CPU(PPC64)
     Options::useWasmSIMD() = false;
+#endif
+#if !CPU(PPC64)
     Options::useWasmIPInt() = false;
     Options::useBBQJIT() = false;
 #endif
+#endif
 
-#if !CPU(ARM64)
+#if !CPU(ARM64) && !CPU(PPC64)
     Options::useRandomizingExecutableIslandAllocation() = false;
 #endif
 
