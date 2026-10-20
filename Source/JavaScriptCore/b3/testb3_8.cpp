@@ -956,6 +956,14 @@ void addLoadTests(const TestConfig* config, Deque<RefPtr<SharedTask<void()>>>& t
     RUN(testLoad<uint16_t>(Load16Z, -1000000000));
 }
 
+// A zeroed 64-bit location after a 32-bit store of `word` at its address.
+static uint64_t zeroWithFirstWord(uint32_t word)
+{
+    uint64_t value = 0;
+    memcpy(&value, &word, sizeof(word)); // NOLINT
+    return value;
+}
+
 void testWasmAddressDoesNotCSE()
 {
     Procedure proc;
@@ -1032,7 +1040,7 @@ void testWasmAddressDoesNotCSE()
         CHECK_EQ(memory[0], 0ul);
         CHECK_EQ(memory[1], 0ul);
         CHECK_EQ(memory[2], 0ul);
-        CHECK_EQ(memory[4], 10ul);
+        CHECK_EQ(memory[4], zeroWithFirstWord(10));
         CHECK_EQ(memory[6], finalPtr);
     }
 
@@ -1048,7 +1056,7 @@ void testWasmAddressDoesNotCSE()
         CHECK_EQ(memory[0], 0ul);
         CHECK_EQ(memory[1], 0ul);
         CHECK_EQ(memory[2], 0ul);
-        CHECK_EQ(memory[5], 20ul);
+        CHECK_EQ(memory[5], zeroWithFirstWord(20));
         CHECK_EQ(memory[6], finalPtr);
     }
 
@@ -1063,7 +1071,7 @@ void testWasmAddressDoesNotCSE()
         CHECK_EQ(memory[0], 0ul);
         CHECK_EQ(memory[1], 0ul);
         CHECK_EQ(memory[2], 0ul);
-        CHECK_EQ(memory[4], 30ul);
+        CHECK_EQ(memory[4], zeroWithFirstWord(30));
         CHECK_EQ(memory[6], finalPtr);
     }
 
@@ -1123,7 +1131,7 @@ void testStoreAfterClobberExitsSideways()
 
         CHECK_EQ(result, 30);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], 20ul);
+        CHECK_EQ(memory[1], zeroWithFirstWord(20));
         CHECK_EQ(memory[2], 0ul);
     }
 
@@ -1134,13 +1142,21 @@ void testStoreAfterClobberExitsSideways()
 
         CHECK_EQ(result, 42);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], 10ul);
+        CHECK_EQ(memory[1], zeroWithFirstWord(10));
         CHECK_EQ(memory[2], 0ul);
     }
 
     memory[1] = 0;
 
     delete[] memory;
+}
+
+// A 64-bit location of all ones after a 32-bit store of `word` at its address.
+static uint64_t allOnesWithFirstWord(uint32_t word)
+{
+    uint64_t value = std::numeric_limits<uint64_t>::max();
+    memcpy(&value, &word, sizeof(word)); // NOLINT
+    return value;
 }
 
 void testStoreAfterClobberDifferentWidth()
@@ -1171,7 +1187,7 @@ void testStoreAfterClobberDifferentWidth()
 
         CHECK_EQ(result, 30);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], (0xFFFFFFFF00000000ul | 20ul));
+        CHECK_EQ(memory[1], allOnesWithFirstWord(20));
         CHECK_EQ(memory[2], 0ul);
     }
 
@@ -1226,7 +1242,7 @@ void testStoreAfterClobberDifferentWidthSuccessor()
 
         CHECK_EQ(result, 40);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], (0xFFFFFFFF00000000ul | 10ul));
+        CHECK_EQ(memory[1], allOnesWithFirstWord(10));
         CHECK_EQ(memory[2], 0ul);
     }
 
@@ -1237,7 +1253,7 @@ void testStoreAfterClobberDifferentWidthSuccessor()
 
         CHECK_EQ(result, 40);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], (0xFFFFFFFF00000000ul | 20ul));
+        CHECK_EQ(memory[1], allOnesWithFirstWord(20));
         CHECK_EQ(memory[2], 0ul);
     }
 
@@ -1248,7 +1264,7 @@ void testStoreAfterClobberDifferentWidthSuccessor()
 
         CHECK_EQ(result, 40);
         CHECK_EQ(memory[0], 0ul);
-        CHECK_EQ(memory[1], (0xFFFFFFFF00000000ul | 30ul));
+        CHECK_EQ(memory[1], allOnesWithFirstWord(30));
         CHECK_EQ(memory[2], 0ul);
     }
 
@@ -1384,6 +1400,13 @@ void testStoreAfterClobberExitsSidewaysSuccessor()
     delete[] memory;
 }
 
+static uint64_t firstWordOf(uint64_t value)
+{
+    uint32_t word;
+    memcpy(&word, &value, sizeof(word)); // NOLINT
+    return word;
+}
+
 void testNarrowLoad()
 {
     Procedure proc;
@@ -1393,8 +1416,13 @@ void testNarrowLoad()
     root->clearSuccessors();
     root->appendNew<Value>(proc, Return, Origin(), root->appendNew<Value>(proc, Add, Int64, Origin(), value1, root->appendNew<Value>(proc, ZExt32, Int64, Origin(), value2)));
 
+    auto code = compileProc(proc);
     uint64_t value = 0x1000000010000000ULL;
-    CHECK_EQ(compileAndRun<uint64_t>(proc, &value), 0x1000000020000000ULL);
+    CHECK_EQ(invoke<uint64_t>(*code, &value), 0x1000000020000000ULL);
+
+    // With different halves, the 32-bit load must read the four bytes at the address, not the low half.
+    value = 0x3000000010000000ULL;
+    CHECK_EQ(invoke<uint64_t>(*code, &value), value + firstWordOf(value));
 }
 
 void testNarrowLoadClobber()
@@ -1426,7 +1454,12 @@ void testNarrowLoadClobberNarrow()
 
     uint64_t value = 0x1000000010000000ULL;
     CHECK_EQ(compileAndRun<uint64_t>(proc, &value), 0x1000000010000000ULL);
+#if CPU(BIG_ENDIAN)
+    // The 32-bit access at this offset is the other half of the value on big-endian.
+    CHECK_EQ(value, 0x0000000010000000ULL);
+#else
     CHECK_EQ(value, 0x1000000000000000ULL);
+#endif
 }
 
 void testNarrowLoadNotClobber()
@@ -1442,7 +1475,12 @@ void testNarrowLoadNotClobber()
 
     uint64_t value = 0x1000000010000000ULL;
     CHECK_EQ(compileAndRun<uint64_t>(proc, &value), 0x1000000020000000ULL);
+#if CPU(BIG_ENDIAN)
+    // The 32-bit access at this offset is the other half of the value on big-endian.
+    CHECK_EQ(value, 0x1000000000000000ULL);
+#else
     CHECK_EQ(value, 0x0000000010000000ULL);
+#endif
 }
 
 void testNarrowLoadUpper()
@@ -1456,7 +1494,12 @@ void testNarrowLoadUpper()
     root->appendNew<Value>(proc, Return, Origin(), root->appendNew<Value>(proc, Add, Int64, Origin(), value1, root->appendNew<Value>(proc, ZExt32, Int64, Origin(), value2)));
 
     uint64_t value = 0x2000000010000000ULL;
+#if CPU(BIG_ENDIAN)
+    // The 32-bit access at this offset is the other half of the value on big-endian.
+    CHECK_EQ(compileAndRun<uint64_t>(proc, &value), 0x2000000020000000ULL);
+#else
     CHECK_EQ(compileAndRun<uint64_t>(proc, &value), 0x2000000030000000ULL);
+#endif
 }
 
 void testConstDoubleMove()

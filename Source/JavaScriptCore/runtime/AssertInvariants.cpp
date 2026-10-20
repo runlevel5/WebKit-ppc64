@@ -62,8 +62,13 @@ void assertInvariants()
 
         static_assert(CallFrame::argumentOffsetIncludingThis(0) == CallFrameSlot::thisArgument);
 
+#if CPU(BIG_ENDIAN)
+        static_assert(HighWordOffset == 0);
+        static_assert(LowWordOffset == 4);
+#else
         static_assert(HighWordOffset == 4);
         static_assert(LowWordOffset == 0);
+#endif
 
 #if ENABLE(C_LOOP)
         ASSERT(CodeBlock::llintBaselineCalleeSaveSpaceAsVirtualRegisters() == 1);

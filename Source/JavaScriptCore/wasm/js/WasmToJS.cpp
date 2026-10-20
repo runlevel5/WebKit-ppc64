@@ -252,7 +252,7 @@ std::expected<MacroAssemblerCodeRef<WasmEntryPtrTag>, BindingFailure> wasmToJS(c
                 else {
                     // We've already spilled all arguments, these registers are available as scratch.
                     fprReg = FPRInfo::argumentFPR0;
-                    jit.loadFloat(JIT::Address(GPRInfo::callFrameRegister, frOffset), fprReg);
+                    jit.loadFloat(JIT::Address(GPRInfo::callFrameRegister, frOffset + LowWordOffset), fprReg);
                     frOffset += sizeof(Register);
                 }
                 jit.convertFloatToDouble(fprReg, fprReg);

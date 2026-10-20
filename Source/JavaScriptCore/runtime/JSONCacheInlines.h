@@ -456,7 +456,13 @@ ALWAYS_INLINE uint64_t JSONCache::stringPrefix(const Latin1Character* characters
 ALWAYS_INLINE uint64_t JSONCache::stringPrefix(const char16_t* characters)
 {
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+    // This must equal the Latin-1 prefix above for the same text, where the first characters are
+    // the low-order half of the word only on a little-endian target.
+#if CPU(BIG_ENDIAN)
+    return (static_cast<uint64_t>(sourcePrefix(unsafeMakeSpan(characters, 4))) << 32) | static_cast<uint64_t>(sourcePrefix(unsafeMakeSpan(characters + 4, 4)));
+#else
     return static_cast<uint64_t>(sourcePrefix(unsafeMakeSpan(characters, 4))) | (static_cast<uint64_t>(sourcePrefix(unsafeMakeSpan(characters + 4, 4))) << 32);
+#endif
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 }
 

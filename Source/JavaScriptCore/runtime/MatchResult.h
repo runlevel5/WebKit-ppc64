@@ -50,6 +50,15 @@ struct MatchResult {
         return MatchResult();
     }
 
+    // The JITs record a match with 32-bit stores into the low-order half of each field.
+#if CPU(BIG_ENDIAN)
+    static constexpr ptrdiff_t lowWordOffsetInField = sizeof(size_t) - sizeof(uint32_t);
+#else
+    static constexpr ptrdiff_t lowWordOffsetInField = 0;
+#endif
+    static constexpr ptrdiff_t offsetOfStartLowWord();
+    static constexpr ptrdiff_t offsetOfEndLowWord();
+
     ALWAYS_INLINE explicit operator bool() const
     {
         return start != WTF::notFound;
@@ -65,6 +74,9 @@ struct MatchResult {
     size_t start { WTF::notFound };
     size_t end { 0 };
 };
+
+constexpr ptrdiff_t MatchResult::offsetOfStartLowWord() { return offsetof(MatchResult, start) + lowWordOffsetInField; }
+constexpr ptrdiff_t MatchResult::offsetOfEndLowWord() { return offsetof(MatchResult, end) + lowWordOffsetInField; }
 
 #if ENABLE(JIT)
 static_assert(sizeof(UGPRPair) == 2 * sizeof(size_t), "https://bugs.webkit.org/show_bug.cgi?id=198518#c11");

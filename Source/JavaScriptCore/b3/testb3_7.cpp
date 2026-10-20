@@ -1962,8 +1962,15 @@ void testWasmAddressWithConstantIndex()
                 uint64_t pattern = 0x8877665544332211ULL;
                 uint64_t mask = access.size == 8 ? ~0ULL : (1ULL << (access.size * 8)) - 1;
                 CHECK_EQ(static_cast<uint64_t>(invoke<int64_t>(*code, static_cast<int64_t>(pattern), buffer.mutableSpan().data())), pattern & mask);
-                for (unsigned i = 0; i < access.size; ++i)
-                    CHECK_EQ(buffer[effective + i], static_cast<uint8_t>(pattern >> (i * 8)));
+                for (unsigned i = 0; i < access.size; ++i) {
+                    // The store writes the low-order access.size bytes of the pattern in host order.
+#if CPU(BIG_ENDIAN)
+                    unsigned byteIndex = access.size - 1 - i;
+#else
+                    unsigned byteIndex = i;
+#endif
+                    CHECK_EQ(buffer[effective + i], static_cast<uint8_t>(pattern >> (byteIndex * 8)));
+                }
                 CHECK_EQ(buffer[effective + access.size], 0);
                 if (effective)
                     CHECK_EQ(buffer[effective - 1], 0);

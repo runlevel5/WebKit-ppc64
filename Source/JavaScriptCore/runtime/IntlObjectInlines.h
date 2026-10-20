@@ -275,6 +275,11 @@ ALWAYS_INLINE size_t identicalPrintableASCIIPrefixLength(const Latin1Character* 
         auto findStop = [&](size_t offset) -> std::optional<size_t> {
             uint64_t word1 = WTF::unalignedLoad<uint64_t>(characters1 + offset);
             uint64_t word2 = WTF::unalignedLoad<uint64_t>(characters2 + offset);
+#if CPU(BIG_ENDIAN)
+            // The scan below takes the first character to be the low-order byte.
+            word1 = __builtin_bswap64(word1);
+            word2 = __builtin_bswap64(word2);
+#endif
             uint64_t nonPrintable = (word1 | (word1 - 0x2020202020202020ULL) | (word1 + 0x0101010101010101ULL)) & 0x8080808080808080ULL;
             if (uint64_t stop = (word1 ^ word2) | nonPrintable)
                 return std::countr_zero(stop) / 8;

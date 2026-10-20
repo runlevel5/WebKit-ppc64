@@ -1351,6 +1351,9 @@ public:
 
     template<typename Functor>
     void emitAtomicOpGeneric(ExtAtomicOpType, Address, GPRReg oldGPR, GPRReg scratchGPR, NOESCAPE const Functor&);
+#if CPU(BIG_ENDIAN)
+    void byteSwapForWasmMemory(Width, GPRReg);
+#endif
 
     template<typename Functor>
     void emitAtomicOpGeneric(ExtAtomicOpType, Address, Location old, Location cur, NOESCAPE const Functor&);

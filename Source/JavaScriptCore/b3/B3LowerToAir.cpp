@@ -4512,6 +4512,25 @@ private:
             if (tryAppendUBFX())
                 return;
 
+#if CPU(BIG_ENDIAN)
+            // appendUnOp can fold a load of left into these, reading just the masked bytes at the
+            // load's address. Those are the low-order bytes only on a little-endian target, so
+            // here always extend from the register.
+            if (right->isInt(0xff)) {
+                append(ZeroExtend8To32, tmp(left), tmp(m_value));
+                return;
+            }
+
+            if (right->isInt(0xffff)) {
+                append(ZeroExtend16To32, tmp(left), tmp(m_value));
+                return;
+            }
+
+            if (right->isInt64(0xffffffff) || right->isInt32(0xffffffff)) {
+                append(Move32, tmp(left), tmp(m_value));
+                return;
+            }
+#else
             if (right->isInt(0xff)) {
                 appendUnOp<ZeroExtend8To32, ZeroExtend8To32>(left);
                 return;
@@ -4526,6 +4545,7 @@ private:
                 appendUnOp<Move32, Move32>(left);
                 return;
             }
+#endif
 
             // BIC Pattern: d = n & (m ^ -1)
             auto tryAppendBIC = [&] (Value* left, Value* right) -> bool {
@@ -6160,22 +6180,42 @@ private:
         }
 
         case SExt8: {
+#if CPU(BIG_ENDIAN)
+            // Do not fold a load of the wider child: its low-order bytes are not at its address.
+            append(SignExtend8To32, tmp(m_value->child(0)), tmp(m_value));
+#else
             appendUnOp<SignExtend8To32, Air::Oops>(m_value->child(0));
+#endif
             return;
         }
 
         case SExt16: {
+#if CPU(BIG_ENDIAN)
+            // Do not fold a load of the wider child: its low-order bytes are not at its address.
+            append(SignExtend16To32, tmp(m_value->child(0)), tmp(m_value));
+#else
             appendUnOp<SignExtend16To32, Air::Oops>(m_value->child(0));
+#endif
             return;
         }
 
         case SExt8To64: {
+#if CPU(BIG_ENDIAN)
+            // Do not fold a load of the wider child: its low-order bytes are not at its address.
+            append(SignExtend8To64, tmp(m_value->child(0)), tmp(m_value));
+#else
             appendUnOp<SignExtend8To64, Air::Oops>(m_value->child(0));
+#endif
             return;
         }
 
         case SExt16To64: {
+#if CPU(BIG_ENDIAN)
+            // Do not fold a load of the wider child: its low-order bytes are not at its address.
+            append(SignExtend16To64, tmp(m_value->child(0)), tmp(m_value));
+#else
             appendUnOp<SignExtend16To64, Air::Oops>(m_value->child(0));
+#endif
             return;
         }
 

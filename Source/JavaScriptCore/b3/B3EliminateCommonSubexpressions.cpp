@@ -549,16 +549,21 @@ private:
                     if (candidate->opcode() == Load) {
                         if (candidate->type() == type)
                             return true;
+#if !CPU(BIG_ENDIAN)
+                        // The low half of a 64-bit value is at the same address only on a little-endian target.
                         if (candidate->type() == Int64 && type == Int32)
                             return true;
+#endif
                     }
 
                     dataLogLnIf(B3EliminateCommonSubexpressionsInternal::verbose, "            not a load with ok type.");
                     if (candidate->opcode() == Store) {
                         if (candidate->child(0)->type() == type)
                             return true;
+#if !CPU(BIG_ENDIAN)
                         if (candidate->child(0)->type() == Int64 && type == Int32)
                             return true;
+#endif
                     }
 
                     dataLogLnIf(B3EliminateCommonSubexpressionsInternal::verbose, "            not a store with ok type.");

@@ -37,8 +37,13 @@ namespace JSC {
 
 // A Register is 64 bits wide, but a few call frame slots pack two independent 32-bit values
 // into one, such as argumentCountIncludingThis together with the CallSiteIndex.
+#if CPU(BIG_ENDIAN)
+static constexpr ptrdiff_t LowWordOffset = 4;
+static constexpr ptrdiff_t HighWordOffset = 0;
+#else
 static constexpr ptrdiff_t LowWordOffset = 0;
 static constexpr ptrdiff_t HighWordOffset = 4;
+#endif
 
     class CallFrame;
     class CodeBlock;
@@ -100,9 +105,16 @@ static constexpr ptrdiff_t HighWordOffset = 4;
             EncodedValueDescriptor encodedValue;
             double number;
             int64_t integer;
+            // The low word is the low-order half of the 64-bit value, which is where an
+            // unboxed int32 lives (see LowWordOffset).
             struct {
+#if CPU(BIG_ENDIAN)
+                int32_t highWord;
+                int32_t lowWord;
+#else
                 int32_t lowWord;
                 int32_t highWord;
+#endif
             } words;
         } u;
     };

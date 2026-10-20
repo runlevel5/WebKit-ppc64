@@ -1222,6 +1222,10 @@ static ALWAYS_INLINE uint64_t upconvertEightBytesAndLoad(const Latin1Character* 
     uint64_t word = WTF::unalignedLoad<uint64_t>(source);
     uint64_t low = zeroExtendBytesToHalfwords(static_cast<uint32_t>(word));
     uint64_t high = zeroExtendBytesToHalfwords(static_cast<uint32_t>(word >> 32));
+#if CPU(BIG_ENDIAN)
+    // The first four characters are the high-order half of the word.
+    std::swap(low, high);
+#endif
     WTF::unalignedStore<uint64_t>(destination, low);
     WTF::unalignedStore<uint64_t>(destination + 4, high);
     return word;

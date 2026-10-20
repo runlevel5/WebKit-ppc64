@@ -85,6 +85,10 @@ public:
     NODELETE SUPPRESS_NODELETE explicit StatusWord(const StatusByte* statusBytes)
     {
         memcpy(&m_bits, statusBytes, sizeof(m_bits)); // NOLINT
+#if CPU(BIG_ENDIAN)
+        // The methods below take byte i of the word to be bits 8 * i and up.
+        m_bits = __builtin_bswap64(m_bits);
+#endif
         m_bits &= isFullMask;
     }
 

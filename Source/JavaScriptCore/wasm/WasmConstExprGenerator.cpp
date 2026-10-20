@@ -39,6 +39,7 @@
 #include "WasmParser.h"
 #include "WasmTypeDefinition.h"
 #include <wtf/Assertions.h>
+#include <wtf/FlipBytes.h>
 #include <wtf/ForbidHeapAllocation.h>
 #include <wtf/text/MakeString.h>
 
@@ -104,12 +105,20 @@ public:
             uint32_t value;
             memcpySpan(asMutableByteSpan(value), bytes.subspan(offset, sizeof(value)));
             offset += sizeof(value);
+#if CPU(BIG_ENDIAN)
+            // Wasm immediates are little-endian.
+            value = flipBytes(value);
+#endif
             return value;
         };
         auto uint64 = [&] ALWAYS_INLINE_LAMBDA {
             uint64_t value;
             memcpySpan(asMutableByteSpan(value), bytes.subspan(offset, sizeof(value)));
             offset += sizeof(value);
+#if CPU(BIG_ENDIAN)
+            // Wasm immediates are little-endian.
+            value = flipBytes(value);
+#endif
             return value;
         };
 

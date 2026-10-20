@@ -445,9 +445,9 @@ void testBranchTruncateDoubleToInt32(double val, int32_t expected)
         emitFunctionPrologue(jit);
         jit.subPtr(CCallHelpers::TrustedImm32(stackAlignmentBytes()), MacroAssembler::stackPointerRegister);
         jit.store32(CCallHelpers::TrustedImm32(valAsUInt & 0xffffffff),
-            MacroAssembler::Address(MacroAssembler::stackPointerRegister));
+            MacroAssembler::Address(MacroAssembler::stackPointerRegister, LowWordOffset));
         jit.store32(CCallHelpers::TrustedImm32(valAsUInt >> 32),
-            MacroAssembler::Address(MacroAssembler::stackPointerRegister, 4));
+            MacroAssembler::Address(MacroAssembler::stackPointerRegister, HighWordOffset));
         jit.loadDouble(MacroAssembler::Address(MacroAssembler::stackPointerRegister), FPRInfo::fpRegT0);
 
         MacroAssembler::Jump done;
@@ -7590,9 +7590,18 @@ void testOrImmMem()
     // FIXME: this does not test that the or does not touch beyond its width.
     // I am not sure how to do such a test without a lot of complexity (running multiple threads, with a race on the high bits of the memory location).
     uint64_t memoryLocation = 0x12341234;
+    // The address of the low-order `size` bytes of memoryLocation.
+    auto lowBytes = [&](size_t size) {
+#if CPU(BIG_ENDIAN)
+        return CCallHelpers::AbsoluteAddress(std::bit_cast<uint8_t*>(&memoryLocation) + sizeof(memoryLocation) - size);
+#else
+        UNUSED_PARAM(size);
+        return CCallHelpers::AbsoluteAddress(&memoryLocation);
+#endif
+    };
     auto or32 = compile([&] (CCallHelpers& jit) {
         emitFunctionPrologue(jit);
-        jit.or32(CCallHelpers::TrustedImm32(42), CCallHelpers::AbsoluteAddress(&memoryLocation));
+        jit.or32(CCallHelpers::TrustedImm32(42), lowBytes(4));
         emitFunctionEpilogue(jit);
         jit.ret();
     });
@@ -7602,7 +7611,7 @@ void testOrImmMem()
     memoryLocation = 0x12341234;
     auto or16 = compile([&] (CCallHelpers& jit) {
         emitFunctionPrologue(jit);
-        jit.or16(CCallHelpers::TrustedImm32(42), CCallHelpers::AbsoluteAddress(&memoryLocation));
+        jit.or16(CCallHelpers::TrustedImm32(42), lowBytes(2));
         emitFunctionEpilogue(jit);
         jit.ret();
     });
@@ -7612,7 +7621,7 @@ void testOrImmMem()
     memoryLocation = 0x12341234;
     auto or8 = compile([&] (CCallHelpers& jit) {
         emitFunctionPrologue(jit);
-        jit.or8(CCallHelpers::TrustedImm32(42), CCallHelpers::AbsoluteAddress(&memoryLocation));
+        jit.or8(CCallHelpers::TrustedImm32(42), lowBytes(1));
         emitFunctionEpilogue(jit);
         jit.ret();
     });
@@ -7622,7 +7631,7 @@ void testOrImmMem()
     memoryLocation = 0x12341234;
     auto or16InvalidLogicalImmInARM64 = compile([&] (CCallHelpers& jit) {
         emitFunctionPrologue(jit);
-        jit.or16(CCallHelpers::TrustedImm32(0), CCallHelpers::AbsoluteAddress(&memoryLocation));
+        jit.or16(CCallHelpers::TrustedImm32(0), lowBytes(2));
         emitFunctionEpilogue(jit);
         jit.ret();
     });
@@ -7872,6 +7881,51 @@ void testMove64BitImmediates()
         CHECK_EQ(invoke<uint64_t>(test), value);
     }
 }
+
+#if CPU(PPC64) && CPU(BIG_ENDIAN)
+// The little-endian float and double stores resolve the address before moving
+// the data, since a BaseIndex with a displacement outside 16 bits resolves
+// through the register the data then travels in.
+void testFloatingPointLittleEndianBaseIndexLargeOffset()
+{
+    constexpr int32_t offset = 0x12340;
+    static uint8_t buffer[offset + 64];
+    auto storeBoth = compile([] (CCallHelpers& jit) {
+        emitFunctionPrologue(jit);
+        jit.loadDouble(CCallHelpers::Address(GPRInfo::argumentGPR0), FPRInfo::fpRegT0);
+        jit.loadFloat(CCallHelpers::Address(GPRInfo::argumentGPR0, 8), FPRInfo::fpRegT1);
+        jit.storeDoubleLittleEndian(FPRInfo::fpRegT0, CCallHelpers::BaseIndex(GPRInfo::argumentGPR1, GPRInfo::argumentGPR2, CCallHelpers::TimesOne, offset));
+        jit.storeFloatLittleEndian(FPRInfo::fpRegT1, CCallHelpers::BaseIndex(GPRInfo::argumentGPR1, GPRInfo::argumentGPR2, CCallHelpers::TimesOne, offset + 8));
+        emitFunctionEpilogue(jit);
+        jit.ret();
+    });
+    auto loadBoth = compile([] (CCallHelpers& jit) {
+        emitFunctionPrologue(jit);
+        jit.loadDoubleLittleEndian(CCallHelpers::BaseIndex(GPRInfo::argumentGPR1, GPRInfo::argumentGPR2, CCallHelpers::TimesOne, offset), FPRInfo::fpRegT0);
+        jit.loadFloatLittleEndian(CCallHelpers::BaseIndex(GPRInfo::argumentGPR1, GPRInfo::argumentGPR2, CCallHelpers::TimesOne, offset + 8), FPRInfo::fpRegT1);
+        jit.storeDouble(FPRInfo::fpRegT0, CCallHelpers::Address(GPRInfo::argumentGPR0));
+        jit.storeFloat(FPRInfo::fpRegT1, CCallHelpers::Address(GPRInfo::argumentGPR0, 8));
+        emitFunctionEpilogue(jit);
+        jit.ret();
+    });
+    struct { double d; float f; uint32_t pad; } values = { -1234.5678e-12, 3.14159f, 0 }, back = { 0, 0, 0 };
+    memset(buffer, 0xee, sizeof(buffer));
+    invoke<void>(storeBoth, &values, buffer, static_cast<int64_t>(16));
+    uint64_t doubleBits, doubleStored;
+    uint32_t floatBits, floatStored;
+    memcpy(&doubleBits, &values.d, 8);
+    memcpy(&floatBits, &values.f, 4);
+    memcpy(&doubleStored, buffer + offset + 16, 8);
+    memcpy(&floatStored, buffer + offset + 16 + 8, 4);
+    CHECK_EQ(doubleStored, __builtin_bswap64(doubleBits));
+    CHECK_EQ(floatStored, __builtin_bswap32(floatBits));
+    CHECK_EQ(buffer[offset + 15], 0xee);
+    CHECK_EQ(buffer[offset + 16 + 12], 0xee);
+    invoke<void>(loadBoth, &back, buffer, static_cast<int64_t>(16));
+    CHECK_EQ(back.d, values.d);
+    CHECK_EQ(back.f, values.f);
+}
+#endif
 
 // GPR selects on integer compares and tests, with every aliasing of the destination
 // against the then and else inputs, in both the two- and three-operand forms.
@@ -12413,6 +12467,9 @@ void run(const char* filter) WTF_IGNORES_THREAD_SAFETY_ANALYSIS
     RUN(testTest32AllOnesMask());
     RUN(testOr32ImmediateWithDistinctDestination());
     RUN(testMove64BitImmediates());
+#if CPU(PPC64) && CPU(BIG_ENDIAN)
+    RUN(testFloatingPointLittleEndianBaseIndexLargeOffset());
+#endif
     RUN(testMove32ToFloatAndBack());
     RUN(testFloatBitwiseOps());
     RUN(testAndOrDouble());

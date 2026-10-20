@@ -10979,7 +10979,7 @@ IGNORE_CLANG_WARNINGS_END
             // Check deletedEntryCount == 0.
             m_out.appendTo(deletedCheck, sizeCheck);
             LValue length = unboxInt32(aliveEntryCountValue);
-            LValue deletedCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, storageButterfly, m_out.constIntPtr(Helper::deletedEntryCountIndex())));
+            LValue deletedCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, storageButterfly, m_out.constIntPtr(Helper::deletedEntryCountIndex()), JSValue(), LowWordOffset));
             m_out.branch(m_out.isZero32(deletedCount), usually(sizeCheck), rarely(slowPath));
 
             // Check length <= MAX_STORAGE_VECTOR_LENGTH.
@@ -10999,7 +10999,7 @@ IGNORE_CLANG_WARNINGS_END
             ValueFromBlock fastResult = m_out.anchor(fastAllocation);
 
             // Compute dataTableStartIndex = hashTableStartIndex + capacity.
-            LValue capacity = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, storageButterfly, m_out.constIntPtr(Helper::capacityIndex())));
+            LValue capacity = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, storageButterfly, m_out.constIntPtr(Helper::capacityIndex()), JSValue(), LowWordOffset));
             LValue dataTableStart = m_out.add(m_out.constInt32(Helper::hashTableStartIndex()), capacity);
 
             ValueFromBlock startIndex = m_out.anchor(m_out.constIntPtr(0));
@@ -11918,13 +11918,8 @@ IGNORE_CLANG_WARNINGS_END
                 m_out.bitOr(kids[0], m_out.constIntPtr(JSString::isRopeInPointer)),
                 m_out.bitAnd(m_out.constIntPtr(JSRopeString::is8BitInPointer), m_out.zeroExtPtr(flagsAndLength.flags))),
             result, m_heaps.JSRopeString_fiber0);
-        m_out.storePtr(
-            m_out.bitOr(m_out.zeroExtPtr(flagsAndLength.length), m_out.shl(kids[1], m_out.constInt32(32))),
-            result, m_heaps.JSRopeString_fiber1);
-        if (numKids == 2)
-            m_out.storePtr(m_out.lShr(kids[1], m_out.constInt32(32)), result, m_heaps.JSRopeString_fiber2);
-        else
-            m_out.storePtr(m_out.bitOr(m_out.lShr(kids[1], m_out.constInt32(32)), m_out.shl(kids[2], m_out.constInt32(16))), result, m_heaps.JSRopeString_fiber2);
+        m_out.storePtr(ropeFiber1Word(flagsAndLength.length, kids[1]), result, m_heaps.JSRopeString_fiber1);
+        m_out.storePtr(ropeFiber2Word(kids[1], numKids == 2 ? nullptr : kids[2]), result, m_heaps.JSRopeString_fiber2);
 
         mutatorFence();
         ValueFromBlock fastResult = m_out.anchor(result);
@@ -12512,6 +12507,11 @@ IGNORE_CLANG_WARNINGS_END
         // Check JSGlobalObject.m_canDoASCIIUCADUCETLocaleCompare. It is set once, when the default
         // collator is created, and never cleared, so a true value seen here holds forever.
         m_out.appendTo(checkDUCET, is8Bit);
+#if CPU(BIG_ENDIAN)
+        // The word loops below find the first differing byte as the lowest-order one, which is
+        // little-endian. Leave the comparison to the operation.
+        m_out.jump(slowCase);
+#else
         if (globalObject->canDoASCIIUCADUCETLocaleCompare())
             m_out.jump(is8Bit);
         else {
@@ -12519,6 +12519,7 @@ IGNORE_CLANG_WARNINGS_END
                 m_out.isZero32(m_out.load8ZeroExt32(weakPointer(globalObject), m_heaps.JSGlobalObject_canDoASCIIUCADUCETLocaleCompare)),
                 rarely(slowCase), usually(is8Bit));
         }
+#endif
 
         // Check both are 8-bit
         m_out.appendTo(is8Bit, loopSetup);
@@ -12824,9 +12825,15 @@ IGNORE_CLANG_WARNINGS_END
         // Encode the search bytes as little-endian immediates so the comparison is a few
         // wide loads + compares, with overlap when searchLength isn't a power of two.
         auto chunk = [&](unsigned offset, unsigned width) -> uint64_t {
+            // The characters as the word a load of them yields on this host.
             uint64_t value = 0;
-            for (unsigned i = 0; i < width; ++i)
+            for (unsigned i = 0; i < width; ++i) {
+#if CPU(BIG_ENDIAN)
+                value |= static_cast<uint64_t>(search[offset + i]) << ((width - 1 - i) * 8);
+#else
                 value |= static_cast<uint64_t>(search[offset + i]) << (i * 8);
+#endif
+            }
             return value;
         };
         auto loadAt = [&](unsigned offset, unsigned width) -> LValue {
@@ -13378,7 +13385,7 @@ IGNORE_CLANG_WARNINGS_END
     void compileSetCallee()
     {
         auto callee = lowCell(m_node->child1());
-        m_out.storePtr(callee, lowWordFor(VirtualRegister(CallFrameSlot::callee)));
+        m_out.storePtr(callee, addressFor(VirtualRegister(CallFrameSlot::callee)));
     }
 
     void compileGetArgumentCountIncludingThis()
@@ -15426,7 +15433,7 @@ IGNORE_CLANG_WARNINGS_END
             switch (type.kind()) {
             case Wasm::TypeKind::I32:
                 if (isStack)
-                    arguments.append(ConstrainedValue(lowInt32(m_graph.varArgChild(node, 2 + i)), ValueRep::stackArgument(safeCast<int32_t>(wasmCallInfo.params[i].location.offsetFromSP()))));
+                    arguments.append(ConstrainedValue(lowInt32(m_graph.varArgChild(node, 2 + i)), ValueRep::stackArgument(safeCast<int32_t>(wasmCallInfo.params[i].location.offsetFromSP() + LowWordOffset))));
                 else
                     arguments.append(ConstrainedValue(m_out.zeroExtPtr(lowInt32(m_graph.varArgChild(node, 2 + i))), ValueRep::reg(wasmCallInfo.params[i].location.gpr())));
                 break;
@@ -15460,7 +15467,7 @@ IGNORE_CLANG_WARNINGS_END
                 break;
             case Wasm::TypeKind::F32:
                 if (isStack)
-                    arguments.append(ConstrainedValue(m_out.doubleToFloat(lowDouble(m_graph.varArgChild(node, 2 + i))), ValueRep::stackArgument(safeCast<Value::OffsetType>(wasmCallInfo.params[i].location.offsetFromSP()))));
+                    arguments.append(ConstrainedValue(m_out.doubleToFloat(lowDouble(m_graph.varArgChild(node, 2 + i))), ValueRep::stackArgument(safeCast<Value::OffsetType>(wasmCallInfo.params[i].location.offsetFromSP() + LowWordOffset))));
                 else
                     arguments.append(ConstrainedValue(m_out.doubleToFloat(lowDouble(m_graph.varArgChild(node, 2 + i))), ValueRep::reg(wasmCallInfo.params[i].location.fpr())));
                 break;
@@ -16926,7 +16933,7 @@ IGNORE_CLANG_WARNINGS_END
         // Compute the bucketCount = Capacity and bucketIndex = hashTableStartIndex + (hash & bucketCount - 1).
         LBasicBlock lastNext = m_out.appendTo(indexSetUp, loopStart);
         LValue mapStorageData = toButterfly(mapStorage);
-        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, mapStorageData, m_out.constIntPtr(MapOrSet::Helper::capacityIndex())));
+        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, mapStorageData, m_out.constIntPtr(MapOrSet::Helper::capacityIndex()), JSValue(), LowWordOffset));
         LValue bucketIndex = m_out.add(m_out.constInt32(MapOrSet::Helper::hashTableStartIndex()), m_out.bitAnd(hash, m_out.sub(bucketCount, m_out.int32One)));
 
         // Get the entryKeyIndex JSValue.
@@ -17155,7 +17162,7 @@ IGNORE_CLANG_WARNINGS_END
         m_out.branch(isNotInt32(aliveEntryCount), rarely(slowPath), usually(fastPath));
 
         m_out.appendTo(fastPath, loop);
-        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex())));
+        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex()), JSValue(), LowWordOffset));
         LValue dataTableStartIndex = m_out.add(m_out.constInt32(isMap ? JSMap::Helper::hashTableStartIndex() : JSSet::Helper::hashTableStartIndex()), bucketCount);
         LValue entrySize = m_out.constIntPtr(isMap ? JSMap::Helper::EntrySize : JSSet::Helper::EntrySize);
 
@@ -17209,7 +17216,7 @@ IGNORE_CLANG_WARNINGS_END
     LValue loadMapEntryData(LValue butterfly, LValue entry, int32_t indexAdjust)
     {
         bool isMap = m_node->bucketOwnerType() == BucketOwnerType::Map;
-        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex())));
+        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex()), JSValue(), LowWordOffset));
 
         LValue multiplied;
         int32_t hashTableStartIndex;
@@ -17230,7 +17237,7 @@ IGNORE_CLANG_WARNINGS_END
     {
         bool isMap = m_node->bucketOwnerType() == BucketOwnerType::Map;
         LValue butterfly = toButterfly(lowCell(m_node->child1()));
-        LValue entry = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::iterationEntryIndex() : JSSet::Helper::iterationEntryIndex())));
+        LValue entry = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMap ? JSMap::Helper::iterationEntryIndex() : JSSet::Helper::iterationEntryIndex()), JSValue(), LowWordOffset));
         return loadMapEntryData(butterfly, entry, dataOffset);
     }
 
@@ -17341,7 +17348,7 @@ IGNORE_CLANG_WARNINGS_END
 
         // Fast path: iterate through entries to find next non-deleted entry
         m_out.appendTo(fastPath, loop);
-        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMapIterator ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex())));
+        LValue bucketCount = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly, m_out.constIntPtr(isMapIterator ? JSMap::Helper::capacityIndex() : JSSet::Helper::capacityIndex()), JSValue(), LowWordOffset));
         LValue dataTableStartIndex = m_out.add(m_out.constInt32(isMapIterator ? JSMap::Helper::hashTableStartIndex() : JSSet::Helper::hashTableStartIndex()), bucketCount);
         LValue entrySize = m_out.constIntPtr(isMapIterator ? JSMap::Helper::EntrySize : JSSet::Helper::EntrySize);
 
@@ -17439,7 +17446,7 @@ IGNORE_CLANG_WARNINGS_END
         LValue butterfly = toButterfly(storage);
         // aliveEntryCountIndex() is the same for both JSSet::Helper and JSMap::Helper.
         LValue size = m_out.load32(m_out.baseIndex(m_heaps.indexedContiguousProperties, butterfly,
-            m_out.constIntPtr(JSSet::Helper::aliveEntryCountIndex())));
+            m_out.constIntPtr(JSSet::Helper::aliveEntryCountIndex()), JSValue(), LowWordOffset));
         ValueFromBlock hasStorageResult = m_out.anchor(size);
         m_out.jump(continuation);
 
@@ -19936,10 +19943,24 @@ IGNORE_CLANG_WARNINGS_END
     {
         LValue packedLengthAndBaseLower = m_out.load64(rope, m_heaps.JSRopeString_fiber1);
         LValue packedBaseUpperAndOffset = m_out.load64(rope, m_heaps.JSRopeString_fiber2);
+#if CPU(BIG_ENDIAN)
+        // As big-endian words: length << 32 | low32(base), and
+        // upper16(base) << 48 | low16(offset) << 32 | offset >> 16.
+        LValue substringBase = m_out.bitOr(
+            m_out.bitAnd(packedLengthAndBaseLower, m_out.constInt64(0xffffffff)),
+            m_out.shl(m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(48)), m_out.constInt32(32)));
+#else
         LValue substringBase = m_out.bitOr(
             m_out.lShr(packedLengthAndBaseLower, m_out.constInt32(32)),
             m_out.shl(m_out.bitAnd(packedBaseUpperAndOffset, m_out.constInt64(0xffff)), m_out.constInt32(32)));
+#endif
+#if CPU(BIG_ENDIAN)
+        LValue substringOffset = m_out.bitOr(
+            m_out.bitAnd(m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(32)), m_out.constInt64(0xffff)),
+            m_out.shl(m_out.bitAnd(packedBaseUpperAndOffset, m_out.constInt64(0xffffffff)), m_out.constInt32(16)));
+#else
         LValue substringOffset = m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(16));
+#endif
         return { m_out.loadPtr(substringBase, m_heaps.JSString_value), substringOffset };
     }
 
@@ -19951,7 +19972,12 @@ IGNORE_CLANG_WARNINGS_END
     // Nonzero iff `character` (0..255) might begin a match per the first-character `bitmap`.
     LValue firstCharacterBitmapContains(LValue character, const uint8_t* bitmap)
     {
-        LValue bitmapByte = m_out.load8ZeroExt32(m_out.baseIndex(m_heaps.characters8, m_out.constIntPtr(bitmap), m_out.zeroExtPtr(m_out.lShr(character, m_out.constInt32(3)))));
+        LValue byteIndex = m_out.lShr(character, m_out.constInt32(3));
+#if CPU(BIG_ENDIAN)
+        // The bitmap is a BitSet of 64-bit words, whose bytes are in the opposite order here.
+        byteIndex = m_out.bitXor(byteIndex, m_out.constInt32(7));
+#endif
+        LValue bitmapByte = m_out.load8ZeroExt32(m_out.baseIndex(m_heaps.characters8, m_out.constIntPtr(bitmap), m_out.zeroExtPtr(byteIndex)));
         LValue bit = m_out.shl(m_out.constInt32(1), m_out.bitAnd(character, m_out.constInt32(7)));
         return m_out.testNonZero32(bitmapByte, bit);
     }
@@ -20470,8 +20496,8 @@ IGNORE_CLANG_WARNINGS_END
 
                 jit.storePtr(CCallHelpers::TrustedImmPtr(regExp), CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfLastRegExp()));
                 jit.storePtr(stringGPR, CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfLastInput()));
-                jit.store32(returnGPR, CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfResult() + OBJECT_OFFSETOF(MatchResult, start)));
-                jit.store32(return2GPR, CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfResult() + OBJECT_OFFSETOF(MatchResult, end)));
+                jit.store32(returnGPR, CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfResult() + MatchResult::offsetOfStartLowWord()));
+                jit.store32(return2GPR, CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfResult() + MatchResult::offsetOfEndLowWord()));
                 jit.store8(CCallHelpers::TrustedImm32(0), CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfReified()));
                 jit.store8(CCallHelpers::TrustedImm32(0), CCallHelpers::Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfOneCharacterMatch()));
 
@@ -20859,7 +20885,7 @@ IGNORE_CLANG_WARNINGS_END
 
         m_out.storePtr(m_callFrame, packet, m_heaps.ShadowChicken_Packet_frame);
         m_out.storePtr(m_out.loadPtr(addressFor(VirtualRegister(0))), packet, m_heaps.ShadowChicken_Packet_callerFrame);
-        m_out.storePtr(m_out.loadPtr(lowWordFor(VirtualRegister(CallFrameSlot::callee))), packet, m_heaps.ShadowChicken_Packet_callee);
+        m_out.storePtr(m_out.loadPtr(addressFor(VirtualRegister(CallFrameSlot::callee))), packet, m_heaps.ShadowChicken_Packet_callee);
         m_out.storePtr(scope, packet, m_heaps.ShadowChicken_Packet_scope);
     }
 
@@ -21763,8 +21789,8 @@ IGNORE_CLANG_WARNINGS_END
         LValue rope = allocateCell(m_out.constIntPtr(allocator.localAllocator()), vm().stringStructure.get(), substringRopeSlowAlloc);
         LValue baseIs8BitFlag = m_out.bitAnd(m_out.load32(stringImpl, m_heaps.StringImpl_hashAndFlags), m_out.constInt32(StringImpl::flagIs8Bit()));
         m_out.storePtr(m_out.bitOr(m_out.constIntPtr(JSString::isRopeInPointer | JSRopeString::isSubstringInPointer), m_out.zeroExtPtr(baseIs8BitFlag)), rope, m_heaps.JSRopeString_fiber0);
-        m_out.storePtr(m_out.bitOr(m_out.zeroExtPtr(span), m_out.shl(string, m_out.constInt32(32))), rope, m_heaps.JSRopeString_fiber1);
-        m_out.storePtr(m_out.bitOr(m_out.lShr(string, m_out.constInt32(32)), m_out.shl(m_out.zeroExtPtr(from), m_out.constInt32(16))), rope, m_heaps.JSRopeString_fiber2);
+        m_out.storePtr(ropeFiber1Word(span, string), rope, m_heaps.JSRopeString_fiber1);
+        m_out.storePtr(ropeFiber2Word(string, m_out.zeroExtPtr(from)), rope, m_heaps.JSRopeString_fiber2);
         mutatorFence();
         results.append(m_out.anchor(rope));
         m_out.jump(continuation);
@@ -22509,6 +22535,17 @@ IGNORE_CLANG_WARNINGS_END
 
         DataViewData data = m_node->dataViewData();
 
+        // The accesses below are in the host's byte order and swap for the other one, so on a
+        // big-endian host the "little-endian" cases are the ones that swap.
+#if CPU(BIG_ENDIAN)
+        if (data.isLittleEndian == TriState::True)
+            data.isLittleEndian = TriState::False;
+        else if (data.isLittleEndian == TriState::False)
+            data.isLittleEndian = TriState::True;
+        if (isLittleEndian)
+            isLittleEndian = m_out.bitXor(isLittleEndian, m_out.int32One);
+#endif
+
         LValue length = typedArrayLength(dataView, data.isResizable, TypeDataView, m_node->child1());
 
 #if USE(LARGE_TYPED_ARRAYS)
@@ -22703,6 +22740,17 @@ IGNORE_CLANG_WARNINGS_END
             isLittleEndian = lowBoolean(m_graph.varArgChild(m_node, 3));
 
         DataViewData data = m_node->dataViewData();
+
+        // The accesses below are in the host's byte order and swap for the other one, so on a
+        // big-endian host the "little-endian" cases are the ones that swap.
+#if CPU(BIG_ENDIAN)
+        if (data.isLittleEndian == TriState::True)
+            data.isLittleEndian = TriState::False;
+        else if (data.isLittleEndian == TriState::False)
+            data.isLittleEndian = TriState::True;
+        if (isLittleEndian)
+            isLittleEndian = m_out.bitXor(isLittleEndian, m_out.int32One);
+#endif
 
         LValue length = typedArrayLength(dataView, data.isResizable, TypeDataView, m_graph.varArgChild(m_node, 0));
 
@@ -23602,11 +23650,25 @@ IGNORE_CLANG_WARNINGS_END
         m_out.appendTo(substringCase, substring8BitCase);
         LValue packedLengthAndBaseLower = m_out.load64(jsString, m_heaps.JSRopeString_fiber1);
         LValue packedBaseUpperAndOffset = m_out.load64(jsString, m_heaps.JSRopeString_fiber2);
+#if CPU(BIG_ENDIAN)
+        // As big-endian words: length << 32 | low32(base), and
+        // upper16(base) << 48 | low16(offset) << 32 | offset >> 16.
+        LValue substringBase = m_out.bitOr(
+            m_out.bitAnd(packedLengthAndBaseLower, m_out.constInt64(0xffffffff)),
+            m_out.shl(m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(48)), m_out.constInt32(32)));
+#else
         LValue substringBase = m_out.bitOr(
             m_out.lShr(packedLengthAndBaseLower, m_out.constInt32(32)),
             m_out.shl(m_out.bitAnd(packedBaseUpperAndOffset, m_out.constInt64(0xffff)), m_out.constInt32(32)));
+#endif
         LValue baseImpl = m_out.loadPtr(substringBase, m_heaps.JSString_value);
+#if CPU(BIG_ENDIAN)
+        LValue substringOffset = m_out.bitOr(
+            m_out.bitAnd(m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(32)), m_out.constInt64(0xffff)),
+            m_out.shl(m_out.bitAnd(packedBaseUpperAndOffset, m_out.constInt64(0xffffffff)), m_out.constInt32(16)));
+#else
         LValue substringOffset = m_out.lShr(packedBaseUpperAndOffset, m_out.constInt32(16));
+#endif
         LValue baseData = m_out.loadPtr(baseImpl, m_heaps.StringImpl_data);
         // The rope's cached is8Bit bit can go stale: atomizing the base may swap in an equal 16-bit StringImpl.
         m_out.branch(m_out.testIsZero32(m_out.load32(baseImpl, m_heaps.StringImpl_hashAndFlags), m_out.constInt32(StringImpl::flagIs8Bit())), to16BitCase(substring16BitCase), to8BitCase(substring8BitCase));
@@ -23641,6 +23703,10 @@ IGNORE_CLANG_WARNINGS_END
             auto expectedChunk = [&](unsigned offset, unsigned chunkSize) -> LValue {
                 uint64_t bits = 0;
                 memcpySpan(asMutableByteSpan(bits).first(chunkSize), expected.subspan(offset, chunkSize));
+#if CPU(BIG_ENDIAN)
+                // The bytes copied are the high-order ones; the loads zero-extend.
+                bits >>= 8 * (sizeof(bits) - chunkSize);
+#endif
                 if (chunkSize == 8)
                     return m_out.constInt64(static_cast<int64_t>(bits));
                 return m_out.constInt32(static_cast<int32_t>(bits));
@@ -23985,6 +24051,34 @@ IGNORE_CLANG_WARNINGS_END
 
         m_out.appendTo(continuation, lastNext);
         return patchpoint;
+    }
+
+    // The two 64-bit words of JSRopeString::CompactFibers, { u32 length; u32 fiber1Lower;
+    // u16 fiber1Upper; u16 fiber2Lower; u32 fiber2Upper }, from a 32-bit length and 64-bit
+    // fibers. fiber2 is null for a two-fiber rope.
+    LValue ropeFiber1Word(LValue length, LValue fiber1)
+    {
+#if CPU(BIG_ENDIAN)
+        return m_out.bitOr(m_out.shl(m_out.zeroExtPtr(length), m_out.constInt32(32)), m_out.bitAnd(fiber1, m_out.constIntPtr(0xffffffff)));
+#else
+        return m_out.bitOr(m_out.zeroExtPtr(length), m_out.shl(fiber1, m_out.constInt32(32)));
+#endif
+    }
+
+    LValue ropeFiber2Word(LValue fiber1, LValue fiber2)
+    {
+#if CPU(BIG_ENDIAN)
+        LValue word = m_out.shl(m_out.lShr(fiber1, m_out.constInt32(32)), m_out.constInt32(48));
+        if (!fiber2)
+            return word;
+        word = m_out.bitOr(word, m_out.shl(m_out.bitAnd(fiber2, m_out.constIntPtr(0xffff)), m_out.constInt32(32)));
+        return m_out.bitOr(word, m_out.lShr(fiber2, m_out.constInt32(16)));
+#else
+        LValue word = m_out.lShr(fiber1, m_out.constInt32(32));
+        if (!fiber2)
+            return word;
+        return m_out.bitOr(word, m_out.shl(fiber2, m_out.constInt32(16)));
+#endif
     }
 
     void storeStructure(LValue object, Structure* structure)
@@ -26117,7 +26211,11 @@ IGNORE_CLANG_WARNINGS_END
         LValue bigInt = allocateCell(m_out.constIntPtr(allocatorValue.localAllocator()), structure, slowCase);
 
         // Initialize m_length = 1 and m_hash = 0 with a single 64-bit store.
+#if CPU(BIG_ENDIAN)
+        m_out.store64(m_out.constInt64(1ULL << 32), bigInt, m_heaps.JSBigInt_length);
+#else
         m_out.store64(m_out.constInt64(1), bigInt, m_heaps.JSBigInt_length);
+#endif
 
         LValue magnitude = value;
         if (isSigned) {

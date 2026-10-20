@@ -6173,7 +6173,7 @@ void BBQJIT::emitZeroExtendI32(Value value, GPRReg resultGPR)
     if (location.isRegister())
         m_jit.zeroExtend32ToWord(location.asGPR(), resultGPR);
     else
-        m_jit.load32(location.asAddress(), resultGPR);
+        m_jit.load32(location.asAddress().withOffset(LowWordOffset), resultGPR); // The i32 is the low word of its slot.
 }
 
 void BBQJIT::emitArrayRangeCheck(GPRReg lengthGPR, Value offset, Value size, ExceptionType exceptionType)

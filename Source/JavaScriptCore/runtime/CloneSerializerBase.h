@@ -101,11 +101,16 @@ template<typename T> inline bool writeLittleEndian(Vector<uint8_t>& buffer, std:
 #if JSC_ASSUME_LITTLE_ENDIAN
     buffer.append(asBytes(values));
 #else
-    for (unsigned i = 0; i < values.size(); i++) {
-        T value = values[i];
-        for (unsigned j = 0; j < sizeof(T); j++) {
-            buffer.append(static_cast<uint8_t>(value & 0xFF));
-            value >>= 8;
+    // Single bytes (such as Latin1Character, which is not an integer type) have no byte order.
+    if constexpr (sizeof(T) == 1)
+        buffer.append(asBytes(values));
+    else {
+        for (unsigned i = 0; i < values.size(); i++) {
+            T value = values[i];
+            for (unsigned j = 0; j < sizeof(T); j++) {
+                buffer.append(static_cast<uint8_t>(value & 0xFF));
+                value >>= 8;
+            }
         }
     }
 #endif

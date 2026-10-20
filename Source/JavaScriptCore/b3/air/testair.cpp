@@ -192,7 +192,8 @@ void loadConstantImpl(BasicBlock* block, T value, B3::Air::Opcode move, Tmp tmp,
 template<typename T>
 void loadConstant(BasicBlock* block, T value, Tmp tmp)
 {
-    loadConstantImpl(block, value, Move, tmp, tmp);
+    // A 4-byte constant has only 4 bytes of storage behind it.
+    loadConstantImpl(block, value, sizeof(T) == sizeof(int32_t) ? Move32 : Move, tmp, tmp);
 }
 
 void loadDoubleConstant(BasicBlock* block, double value, Tmp tmp, Tmp scratch)
@@ -1434,6 +1435,22 @@ void testShuffleShiftMemoryAllRegs64()
     CHECK(memory[1] == 35000000000000ll);
 }
 
+// What a 32-bit memory-to-memory move leaves in a 64-bit location holding `value`: the first four
+// bytes of `source` over its own.
+NODELETE int64_t withFirstWordOf(int64_t value, int64_t source)
+{
+    memcpy(&value, &source, sizeof(int32_t)); // NOLINT
+    return value;
+}
+
+// What a 32-bit load from the address of a 64-bit location holding `value` yields.
+NODELETE int64_t firstWordOf(int64_t value)
+{
+    uint32_t word;
+    memcpy(&word, &value, sizeof(word)); // NOLINT
+    return word;
+}
+
 NODELETE int64_t combineHiLo(int64_t high, int64_t low)
 {
     union {
@@ -1492,7 +1509,7 @@ void testShuffleShiftMemoryAllRegsMixedWidth()
     CHECK(!compileAndRun<int>(proc));
 
     CHECK(things[0] == 1000000000000ll);
-    CHECK(things[1] == static_cast<uint32_t>(36000000000000ll));
+    CHECK(things[1] == firstWordOf(36000000000000ll));
     for (unsigned i = 2; i < regs.size(); ++i) {
         int64_t value = static_cast<int64_t>(i) * 1000000000000ll;
         CHECK(things[i] == ((i & 1) ? static_cast<uint32_t>(value) : value));
@@ -1638,7 +1655,7 @@ void testShuffleRotateMemoryMixedWidth()
     CHECK(things[0] == 36000000000000ll);
     CHECK(things[1] == static_cast<uint32_t>(1000000000000ll));
     CHECK(memory[0] == 2000000000000ll);
-    CHECK(memory[1] == combineHiLo(36000000000000ll, 35000000000000ll));
+    CHECK(memory[1] == withFirstWordOf(36000000000000ll, 35000000000000ll));
 }
 
 void testShuffleRotateMemoryAllRegs64()
@@ -1738,7 +1755,7 @@ void testShuffleRotateMemoryAllRegsMixedWidth()
     CHECK(!compileAndRun<int>(proc));
 
     CHECK(things[0] == static_cast<uint32_t>(static_cast<int64_t>(regs.size()) * 1000000000000ll));
-    CHECK(things[1] == static_cast<uint32_t>(36000000000000ll));
+    CHECK(things[1] == firstWordOf(36000000000000ll));
     for (unsigned i = 2; i < regs.size(); ++i)
         CHECK(things[i] == static_cast<int64_t>(i) * 1000000000000ll);
     CHECK(memory[0] == combineHiLo(35000000000000ll, 1000000000000ll));

@@ -104,7 +104,8 @@ void marshallCCallArgumentELFv2(Vector<Arg>& result, unsigned& gpArgumentCount, 
         if (fpArgumentCount < elfV2ArgumentFPRs)
             result.append(Tmp(static_cast<FPRReg>(PPC64Registers::f1 + fpArgumentCount)));
         else {
-            result.append(Arg::callArg(slot));
+            // A single-precision argument occupies the low-order word of its doubleword.
+            result.append(Arg::callArg(childType == Float ? slot + static_cast<Value::OffsetType>(LowWordOffset) : slot));
             usesParameterSaveArea = true;
         }
         fpArgumentCount++;

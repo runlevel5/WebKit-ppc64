@@ -464,15 +464,27 @@ ALWAYS_INLINE uint64_t laneMask(simde_uint16x8_t lanes)
 template<typename LaneType>
 inline constexpr unsigned bitsPerLaneInMask = 4 * sizeof(LaneType);
 
+#if CPU(BIG_ENDIAN)
+// The reinterpretations below go through memory, so on a big-endian target the narrowed scalar has
+// the lanes highest first, and the two lanes of a byte swapped. Put the lowest lane lowest again.
+ALWAYS_INLINE uint64_t laneMaskLowestLaneFirst(uint64_t mask)
+{
+    mask = __builtin_bswap64(mask);
+    return ((mask >> 4) & 0x0f0f0f0f0f0f0f0fULL) | ((mask & 0x0f0f0f0f0f0f0f0fULL) << 4);
+}
+#else
+ALWAYS_INLINE uint64_t laneMaskLowestLaneFirst(uint64_t mask) { return mask; }
+#endif
+
 // Narrowing each 16-bit half with a right shift by 4 keeps 4 bits of every byte.
 ALWAYS_INLINE uint64_t laneMask(simde_uint8x16_t lanes)
 {
-    return simde_vget_lane_u64(simde_vreinterpret_u64_u8(simde_vshrn_n_u16(simde_vreinterpretq_u16_u8(lanes), 4)), 0);
+    return laneMaskLowestLaneFirst(simde_vget_lane_u64(simde_vreinterpret_u64_u8(simde_vshrn_n_u16(simde_vreinterpretq_u16_u8(lanes), 4)), 0));
 }
 
 ALWAYS_INLINE uint64_t laneMask(simde_uint16x8_t lanes)
 {
-    return simde_vget_lane_u64(simde_vreinterpret_u64_u8(simde_vshrn_n_u16(lanes, 4)), 0);
+    return laneMaskLowestLaneFirst(simde_vget_lane_u64(simde_vreinterpret_u64_u8(simde_vshrn_n_u16(lanes, 4)), 0));
 }
 #endif
 
@@ -810,15 +822,23 @@ ALWAYS_INLINE const CharacterType* findInterleaved(std::span<const CharacterType
 {
     constexpr size_t stride = SIMD::stride<CharacterType> * 2;
     static_assert(threshold >= stride);
+    // vectorMatch expects val[0] to hold each character's low byte and val[1] its high byte.
+    auto load = [](const CharacterType* pointer) ALWAYS_INLINE_LAMBDA {
+        auto pair = simde_vld2q_u8(std::bit_cast<const uint8_t*>(pointer));
+#if CPU(BIG_ENDIAN)
+        std::swap(pair.val[0], pair.val[1]);
+#endif
+        return pair;
+    };
     const auto* cursor = span.data();
     const auto* end = std::to_address(span.end());
     if (span.size() >= threshold) {
         for (; cursor + stride <= end; cursor += stride) {
-            if (auto index = vectorMatch(simde_vld2q_u8(std::bit_cast<const uint8_t*>(cursor))))
+            if (auto index = vectorMatch(load(cursor)))
                 return cursor + index.value();
         }
         if (cursor < end) {
-            if (auto index = vectorMatch(simde_vld2q_u8(std::bit_cast<const uint8_t*>(end - stride))))
+            if (auto index = vectorMatch(load(end - stride)))
                 return end - stride + index.value();
         }
         return end;

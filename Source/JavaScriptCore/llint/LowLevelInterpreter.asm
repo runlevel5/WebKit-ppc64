@@ -1571,11 +1571,11 @@ if WEBASSEMBLY
         convertJSCalleeToVM(vm)
         jmp .loaded
     .isWasmCallee:
-        loadp CodeBlock + LowWordOffset[cfr], vm
+        loadp CodeBlock[cfr], vm
         loadp JSWebAssemblyInstance::m_vm[vm], vm
     .loaded:
 else
-    loadp Callee + LowWordOffset[cfr], vm
+    loadp Callee[cfr], vm
     convertJSCalleeToVM(vm)
 end
 end
@@ -2632,7 +2632,7 @@ commonCallOp(op_super_construct, OpSuperConstruct, prepareForRegularCall, invoke
     lshifti 3, t1
     negp t1
     addp cfr, t1
-    loadp ThisArgumentOffset + LowWordOffset[t1], t1
+    loadp ThisArgumentOffset[t1], t1
     loadp OpSuperConstruct::Metadata::m_cachedCallee[t5], t2
     bqeq t1, t2, .done
     btqz t2, .store

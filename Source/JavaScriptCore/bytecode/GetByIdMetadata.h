@@ -64,7 +64,16 @@ struct GetByIdModeMetadataProtoLoad {
     PropertyOffset cachedOffset;
     // Always 64 bits wide, so that the enclosing union has one layout on every target and
     // storing the slot always clears the bytes that overlap mode and hitCountForLLIntCaching.
+    // Those are the last two bytes, which hold the pointer's high-order bits only on a
+    // little-endian target; a big-endian one stores the pointer shifted up by
+    // cachedSlotShift so that they are zero there too, and LLInt shifts it back.
     uint64_t cachedSlot;
+#if CPU(BIG_ENDIAN)
+    static constexpr unsigned cachedSlotShift = 16;
+#else
+    static constexpr unsigned cachedSlotShift = 0;
+#endif
+    static uint64_t encodeCachedSlot(JSObject* slot) { return static_cast<uint64_t>(std::bit_cast<uintptr_t>(slot)) << cachedSlotShift; }
 };
 static_assert(sizeof(GetByIdModeMetadataProtoLoad) == 16);
 
@@ -138,13 +147,13 @@ inline void GetByIdModeMetadata::setProtoLoadMode(Structure* structure, Property
 
     // The write to cachedSlot also writes the mode, since they overlap in the struct layout. We know that
     // the mode ProtoLoad is 0 by the static assertion above.
-    protoLoadMode.cachedSlot = static_cast<uint64_t>(std::bit_cast<uintptr_t>(cachedSlot));
+    protoLoadMode.cachedSlot = GetByIdModeMetadataProtoLoad::encodeCachedSlot(cachedSlot);
 
     ASSERT(mode == GetByIdMode::ProtoLoad);
     ASSERT(!hitCountForLLIntCaching);
     ASSERT(protoLoadMode.structureID == structure->id());
     ASSERT(protoLoadMode.cachedOffset == offset);
-    ASSERT(protoLoadMode.cachedSlot == static_cast<uint64_t>(std::bit_cast<uintptr_t>(cachedSlot)));
+    ASSERT(protoLoadMode.cachedSlot == GetByIdModeMetadataProtoLoad::encodeCachedSlot(cachedSlot));
 }
 
 } // namespace JSC

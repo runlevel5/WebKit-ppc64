@@ -960,8 +960,14 @@ private:
         // The LLInt reads this union as a word and tests the sign bit to check m_couldBeTainted.
         unsigned m_numberOfArgumentsToSkipAndCouldBeTainted { 0 };
         struct {
+#if CPU(BIG_ENDIAN)
+            // Bit-fields are allocated from the high-order end on big-endian targets.
+            unsigned m_couldBeTainted : 1;
+            unsigned m_numberOfArgumentsToSkip : 31;
+#else
             unsigned m_numberOfArgumentsToSkip : 31;
             unsigned m_couldBeTainted : 1;
+#endif
         };
     };
     uint32_t m_osrExitCounter { 0 };

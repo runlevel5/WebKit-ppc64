@@ -1704,6 +1704,10 @@ macro performGetByIDHelper(opcodeStruct, modeMetadataName, valueProfileName, slo
     bineq t3, t1, slowLabel
     loadis %opcodeStruct%::Metadata::%modeMetadataName%.protoLoadMode.cachedOffset[t2], t1
     loadp %opcodeStruct%::Metadata::%modeMetadataName%.protoLoadMode.cachedSlot[t2], t3
+    if BIG_ENDIAN
+        # See GetByIdModeMetadataProtoLoad::cachedSlotShift.
+        urshiftp 16, t3
+    end
     loadPropertyAtVariableOffset(t1, t3, t0)
     valueProfile(size, opcodeStruct, valueProfileName, t0, t2)
     return(t0)

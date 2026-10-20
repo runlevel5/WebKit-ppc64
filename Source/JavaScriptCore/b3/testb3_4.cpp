@@ -3709,11 +3709,12 @@ void testPatchpointCallArg()
             CHECK(params[0].isGPR());
             CHECK(params[1].isStack());
             CHECK(params[2].isStack());
+            // The arguments are pointer-sized; their low words hold the values.
             jit.load32(
-                CCallHelpers::Address(GPRInfo::callFrameRegister, params[1].offsetFromFP()),
+                CCallHelpers::Address(GPRInfo::callFrameRegister, params[1].offsetFromFP() + LowWordOffset),
                 params[0].gpr());
             jit.add32(
-                CCallHelpers::Address(GPRInfo::callFrameRegister, params[2].offsetFromFP()),
+                CCallHelpers::Address(GPRInfo::callFrameRegister, params[2].offsetFromFP() + LowWordOffset),
                 params[0].gpr());
         });
     root->clearSuccessors();
@@ -3876,7 +3877,8 @@ void testPatchpointLotsOfLateAnys()
                     jit.add32(params[i].gpr(), params[0].gpr());
                 } else {
                     CHECK(params[i].isStack());
-                    jit.add32(CCallHelpers::Address(GPRInfo::callFrameRegister, params[i].offsetFromFP()), params[0].gpr());
+                    // A 32-bit value is in the low word of its slot.
+                    jit.add32(CCallHelpers::Address(GPRInfo::callFrameRegister, params[i].offsetFromFP() + LowWordOffset), params[0].gpr());
                 }
             }
         });

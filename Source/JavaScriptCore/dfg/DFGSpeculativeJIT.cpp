@@ -9288,7 +9288,7 @@ void SpeculativeJIT::compileSpread(Node* node)
         zeroExtend32ToWord(lengthGPR, lengthGPR);
 
         // Load deletedEntryCount and check it's 0.
-        load32(Address(scratch1GPR, Helper::deletedEntryCountIndex() * sizeof(EncodedJSValue)), scratch2GPR);
+        load32(Address(scratch1GPR, Helper::deletedEntryCountIndex() * sizeof(EncodedJSValue) + LowWordOffset), scratch2GPR);
         slowPath.append(branchTest32(NonZero, scratch2GPR));
 
         // Guard aliveEntryCount <= MAX_STORAGE_VECTOR_LENGTH.
@@ -9309,7 +9309,7 @@ void SpeculativeJIT::compileSpread(Node* node)
         // Reload storage and recompute source base pointer (scratches were clobbered by allocation).
         loadPtr(Address(argument, JSSet::offsetOfStorage()), scratch1GPR);
         addPtr(TrustedImm32(JSCellButterfly::offsetOfData()), scratch1GPR);
-        load32(Address(scratch1GPR, Helper::capacityIndex() * sizeof(EncodedJSValue)), scratch2GPR);
+        load32(Address(scratch1GPR, Helper::capacityIndex() * sizeof(EncodedJSValue) + LowWordOffset), scratch2GPR);
         add32(TrustedImm32(Helper::hashTableStartIndex()), scratch2GPR);
         // scratch1GPR += dataTableStartIndex * sizeof(EncodedJSValue)
         lshiftPtr(TrustedImm32(3), scratch2GPR);
@@ -13204,7 +13204,12 @@ void SpeculativeJIT::emitSwitchStringOnString(Node* node, SwitchData* data, GPRR
 
         isRopeCases.link(this);
         JumpList notReadableInPlace;
+#if CPU(BIG_ENDIAN)
+        // The fiber loads below assume the little-endian CompactFibers layout.
+        notReadableInPlace.append(jump());
+#else
         notReadableInPlace.append(branchTest64(Zero, tempGPR, TrustedImm64(JSRopeString::isSubstringInPointer)));
+#endif
 
         load64(Address(stringGPR, JSRopeString::offsetOfFiber1Lower()), tempGPR);
         and64(TrustedImm64(JSRopeString::CompactFibers::addressMask), tempGPR);
@@ -14363,12 +14368,12 @@ void SpeculativeJIT::compileRecordRegExpCachedResult(Node* node)
         startGPR,
         Address(
             globalObjectGPR,
-            offset + RegExpCachedResult::offsetOfResult() + OBJECT_OFFSETOF(MatchResult, start)));
+            offset + RegExpCachedResult::offsetOfResult() + MatchResult::offsetOfStartLowWord()));
     store32(
         endGPR,
         Address(
             globalObjectGPR,
-            offset + RegExpCachedResult::offsetOfResult() + OBJECT_OFFSETOF(MatchResult, end)));
+            offset + RegExpCachedResult::offsetOfResult() + MatchResult::offsetOfEndLowWord()));
     store8(
         TrustedImm32(0),
         Address(globalObjectGPR, offset + RegExpCachedResult::offsetOfReified()));
@@ -14872,13 +14877,13 @@ void SpeculativeJIT::loadMapEntryData(bool isMap, GPRReg storageGPR, GPRReg entr
         static_assert(JSMap::Helper::EntrySize == 3);
         lshift32(entryGPR, TrustedImm32(1), scratchGPR);
         add32(entryGPR, scratchGPR);
-        load32(Address(storageGPR, JSCellButterfly::offsetOfData() + JSMap::Helper::capacityIndex() * sizeof(uint64_t)), resultGPR);
+        load32(Address(storageGPR, JSCellButterfly::offsetOfData() + JSMap::Helper::capacityIndex() * sizeof(uint64_t) + LowWordOffset), resultGPR);
         add32(resultGPR, scratchGPR);
         add32(TrustedImm32(JSMap::Helper::hashTableStartIndex() + indexAdjust), scratchGPR);
     } else {
         static_assert(JSSet::Helper::EntrySize == 2);
         add32(entryGPR, entryGPR, scratchGPR);
-        load32(Address(storageGPR, JSCellButterfly::offsetOfData() + JSSet::Helper::capacityIndex() * sizeof(uint64_t)), resultGPR);
+        load32(Address(storageGPR, JSCellButterfly::offsetOfData() + JSSet::Helper::capacityIndex() * sizeof(uint64_t) + LowWordOffset), resultGPR);
         add32(resultGPR, scratchGPR);
         add32(TrustedImm32(JSSet::Helper::hashTableStartIndex() + indexAdjust), scratchGPR);
     }
@@ -14956,7 +14961,7 @@ void SpeculativeJIT::compileMapIterationNext(Node* node)
     slowCases.append(branchIfNotInt32(scratchGPR2));
 
     move(currentEntryGPR, entryGPR);
-    load32(Address(storageGPR, JSCellButterfly::offsetOfData() + capacityIndex * sizeof(uint64_t)), scratchGPR1);
+    load32(Address(storageGPR, JSCellButterfly::offsetOfData() + capacityIndex * sizeof(uint64_t) + LowWordOffset), scratchGPR1);
     add32(TrustedImm32(hashTableStartIndex), scratchGPR1);
     if (isMap) {
         static_assert(JSMap::Helper::EntrySize == 3);
@@ -15020,7 +15025,7 @@ void SpeculativeJIT::compileMapIterationEntryData(Node* node, unsigned dataOffse
 
     speculateCellButterfly(node->child1(), storageGPR);
 
-    load32(Address(storageGPR, JSCellButterfly::offsetOfData() + (isMap ? JSMap::Helper::iterationEntryIndex() : JSSet::Helper::iterationEntryIndex()) * sizeof(uint64_t)), scratchGPR1);
+    load32(Address(storageGPR, JSCellButterfly::offsetOfData() + (isMap ? JSMap::Helper::iterationEntryIndex() : JSSet::Helper::iterationEntryIndex()) * sizeof(uint64_t) + LowWordOffset), scratchGPR1);
     loadMapEntryData(isMap, storageGPR, scratchGPR1, scratchGPR2, resultGPR, dataOffset);
     jsValueResult(resultGPR, node);
 }
@@ -15512,14 +15517,15 @@ void SpeculativeJIT::compileGetSetter(Node* node)
 void SpeculativeJIT::compileGetCallee(Node* node)
 {
     GPRTemporary result(this);
-    loadPtr(lowWordFor(CallFrameSlot::callee), result.gpr());
+    // The callee is a pointer and fills the slot: the low-word offset is only for 32-bit values.
+    loadPtr(addressFor(CallFrameSlot::callee), result.gpr());
     cellResult(result.gpr(), node);
 }
 
 void SpeculativeJIT::compileSetCallee(Node* node)
 {
     SpeculateCellOperand callee(this, node->child1());
-    storeValue(callee.gpr(), lowWordFor(CallFrameSlot::callee));
+    storeValue(callee.gpr(), addressFor(CallFrameSlot::callee));
     noResult(node);
 }
 
@@ -16645,7 +16651,7 @@ void SpeculativeJIT::compileMapOrSetSize(Node* node)
     move(TrustedImm32(0), resultGPR);
     auto nullCase = branchTestPtr(Zero, storageGPR);
     // offsetOfAliveEntryCount() is the same for both JSSet::Helper and JSMap::Helper.
-    load32(Address(storageGPR, JSSet::Helper::offsetOfAliveEntryCount()), resultGPR);
+    load32(Address(storageGPR, JSSet::Helper::offsetOfAliveEntryCount() + LowWordOffset), resultGPR);
 
     nullCase.link(this);
     strictInt32Result(resultGPR, node);
@@ -17735,6 +17741,26 @@ void SpeculativeJIT::compileMakeRope(Node* node)
     orPtr(TrustedImmPtr(JSString::isRopeInPointer), scratchGPR);
     storePtr(scratchGPR, Address(resultGPR, JSRopeString::offsetOfFiber0()));
 
+#if CPU(BIG_ENDIAN)
+    // CompactFibers is { u32 length; u32 fiber1Lower; u16 fiber1Upper; u16 fiber2Lower;
+    // u32 fiber2Upper }. As big-endian words, the first field of each is the high half:
+    // word1 = length << 32 | low32(fiber1),
+    // word2 = upper16(fiber1) << 48 | low16(fiber2) << 32 | fiber2 >> 16.
+    lshiftPtr(allocatorGPR, TrustedImm32(32), scratchGPR);
+    zeroExtend32ToWord(opGPRs[1], scratch2GPR);
+    orPtr(scratch2GPR, scratchGPR);
+    storePtr(scratchGPR, Address(resultGPR, JSRopeString::offsetOfFiber1()));
+    urshift64(opGPRs[1], TrustedImm32(32), scratchGPR);
+    lshiftPtr(TrustedImm32(48), scratchGPR);
+    if (numOpGPRs == 3) {
+        zeroExtend16To32(opGPRs[2], scratch2GPR);
+        lshiftPtr(TrustedImm32(32), scratch2GPR);
+        orPtr(scratch2GPR, scratchGPR);
+        urshift64(opGPRs[2], TrustedImm32(16), scratch2GPR);
+        orPtr(scratch2GPR, scratchGPR);
+    }
+    storePtr(scratchGPR, Address(resultGPR, JSRopeString::offsetOfFiber2()));
+#else
 #if CPU(ARM64)
     orLeftShift64(allocatorGPR, opGPRs[1], TrustedImm32(32), scratchGPR);
 #else
@@ -17758,6 +17784,7 @@ void SpeculativeJIT::compileMakeRope(Node* node)
         storePtr(scratchGPR, Address(resultGPR, JSRopeString::offsetOfFiber2()));
 #endif
     }
+#endif
 
     auto isNonEmptyString = branchTest32(NonZero, allocatorGPR);
 
@@ -18270,9 +18297,15 @@ void SpeculativeJIT::compileStringStartsOrEndsWithConstant(Node* node, bool isSt
     // Encode the search bytes as little-endian immediates so the comparison is a few
     // wide loads + compares, with overlap when searchLength isn't a power of two.
     auto chunk = [&](unsigned offset, unsigned width) -> uint64_t {
+        // The characters as the word a load of them yields on this host.
         uint64_t value = 0;
-        for (unsigned i = 0; i < width; ++i)
+        for (unsigned i = 0; i < width; ++i) {
+#if CPU(BIG_ENDIAN)
+            value |= static_cast<uint64_t>(search[offset + i]) << ((width - 1 - i) * 8);
+#else
             value |= static_cast<uint64_t>(search[offset + i]) << (i * 8);
+#endif
+        }
         return value;
     };
 
@@ -18306,7 +18339,12 @@ void SpeculativeJIT::compileStringStartsOrEndsWithConstant(Node* node, bool isSt
     isRope.link(this);
     load32(Address(baseGPR, JSRopeString::offsetOfLength()), lengthGPR);
     falseCase.append(branch32(Below, lengthGPR, TrustedImm32(searchLength)));
+#if CPU(BIG_ENDIAN)
+    // The fiber loads below assume the little-endian CompactFibers layout.
+    slowCase.append(jump());
+#else
     slowCase.append(branchTestPtr(Zero, implGPR, TrustedImm32(JSRopeString::isSubstringInPointer)));
+#endif
     load64(Address(baseGPR, JSRopeString::offsetOfFiber1Lower()), implGPR);
     and64(TrustedImm64(JSRopeString::CompactFibers::addressMask), implGPR);
     loadPtr(Address(implGPR, JSString::offsetOfValue()), implGPR);
