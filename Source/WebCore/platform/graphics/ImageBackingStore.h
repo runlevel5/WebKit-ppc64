@@ -30,6 +30,7 @@
 #include "IntSize.h"
 #include "NativeImage.h"
 #include "SharedBuffer.h"
+#include <wtf/FlipBytes.h>
 #include <wtf/StdLibExtras.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/text/ParsingUtilities.h>
@@ -167,7 +168,7 @@ public:
         if (!a)
             return;
 
-        auto destinationColor = asSRGBA(PackedColor::ARGB { destination }).resolved();
+        auto destinationColor = asSRGBA(PackedColor::ARGB { storedPixel(destination) }).resolved();
 
         if (a >= 255 || !destinationColor.alpha) {
             setPixel(destination, r, g, b, a);
@@ -185,7 +186,7 @@ public:
 
         auto result = Premultiplied { SRGBA<uint8_t> { r, g, b, a }.resolved() };
 
-        destination = m_premultiplyAlpha ? PackedColor::ARGB { result }.value : PackedColor::ARGB { unpremultiplied(result) }.value;
+        destination = storedPixel(m_premultiplyAlpha ? PackedColor::ARGB { result }.value : PackedColor::ARGB { unpremultiplied(result) }.value);
     }
 
     static bool isOverSize(const IntSize& size)
@@ -232,6 +233,17 @@ private:
         return IntRect(IntPoint(), m_size).contains(rect);
     }
 
+    // Skia's 32-bit pixels are B, G, R, A in memory on both byte orders, which is a native ARGB
+    // word only on little-endian. Converts in both directions.
+    static uint32_t storedPixel(uint32_t pixel)
+    {
+#if USE(SKIA) && CPU(BIG_ENDIAN)
+        return flipBytes(pixel);
+#else
+        return pixel;
+#endif
+    }
+
     uint32_t pixelValue(uint8_t r, uint8_t g, uint8_t b, uint8_t a) const
     {
         if (m_premultiplyAlpha && !a)
@@ -240,9 +252,9 @@ private:
         auto result = SRGBA<uint8_t> { r, g, b, a };
 
         if (m_premultiplyAlpha && a < 255)
-            return PackedColor::ARGB { premultipliedFlooring(result) }.value;
+            return storedPixel(PackedColor::ARGB { premultipliedFlooring(result) }.value);
 
-        return PackedColor::ARGB { result }.value;
+        return storedPixel(PackedColor::ARGB { result }.value);
     }
 
     // m_pixels type should be identical to the one set in ImageBackingStoreCairo.cpp
