@@ -975,6 +975,12 @@ target_link_libraries(Skia PRIVATE
     PNG::PNG
 )
 
+# Skia is a plain static library, so WEBKIT_LIBRARY/WEBKIT_FRAMEWORK do not add PGO
+# instrumentation to it; without it the raster backend gets no profile.
+if (PGO_COMPILE_OPTIONS)
+    target_compile_options(Skia PRIVATE ${PGO_COMPILE_OPTIONS})
+endif ()
+
 WEBKIT_ADD_TARGET_CXX_FLAGS(Skia
     -ffp-contract=off
     -fstrict-aliasing
