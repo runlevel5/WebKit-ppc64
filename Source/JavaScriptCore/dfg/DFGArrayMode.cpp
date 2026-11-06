@@ -69,7 +69,7 @@ ArrayMode ArrayMode::fromObserved(ArrayProfile profile, Array::Action action, bo
     ArrayModes observed = profile.observedArrayModes();
     switch (observed) {
     case 0:
-        return ArrayMode(Array::Unprofiled);
+        return ArrayMode(Array::Unprofiled, action);
     case asArrayModesIgnoringTypedArrays(NonArray):
         if (action == Array::Write && !profile.mayInterceptIndexedAccesses())
             return ArrayMode(Array::SelectUsingArguments, nonArray, Array::OutOfBounds, Array::Convert, action);
@@ -158,7 +158,7 @@ ArrayMode ArrayMode::fromObserved(ArrayProfile profile, Array::Action action, bo
             return ArrayMode(Array::Generic, nonArray, Array::AsIs, action).withProfile(profile, makeSafe);
 
         if ((observed & asArrayModesIgnoringTypedArrays(NonArray)) && profile.mayInterceptIndexedAccesses())
-            return ArrayMode(Array::SelectUsingPredictions).withSpeculationFromProfile(profile, makeSafe);
+            return ArrayMode(Array::SelectUsingPredictions, action).withSpeculationFromProfile(profile, makeSafe);
         
         Array::Type type;
         Array::Class arrayClass;
