@@ -311,6 +311,6 @@
 #error "Unknown endian"
 #endif
 
-#if !CPU(LITTLE_ENDIAN)
+#if !CPU(LITTLE_ENDIAN) && !CPU(BIG_ENDIAN)
 #error "Unsupported endian"
 #endif

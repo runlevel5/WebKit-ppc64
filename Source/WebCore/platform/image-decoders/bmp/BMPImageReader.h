@@ -48,6 +48,9 @@ public:
     {
         uint16_t result;
         memcpySpan(asMutableByteSpan(result), data.span().subspan(offset, 2));
+#if CPU(BIG_ENDIAN)
+        result = ((result & 0xff) << 8) | ((result & 0xff00) >> 8);
+#endif
         return result;
     }
 
@@ -55,6 +58,9 @@ public:
     {
         uint32_t result;
         memcpySpan(asMutableByteSpan(result), data.span().subspan(offset, 4));
+#if CPU(BIG_ENDIAN)
+        result = ((result & 0xff) << 24) | ((result & 0xff00) << 8) | ((result & 0xff0000) >> 8) | ((result & 0xff000000) >> 24);
+#endif
         return result;
     }
 

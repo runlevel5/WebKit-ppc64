@@ -124,17 +124,29 @@ template<Replacement replacement = Replacement::None, typename SourceCharacterTy
 // how much they wrote, so the conversions below convert the valid part before that again.
 ConversionResult<char8_t> convert(std::span<const char16_t> source, std::span<char8_t> buffer)
 {
+#if CPU(BIG_ENDIAN)
+    size_t requiredLength = simdutf::utf8_length_from_utf16be(source);
+#else
     size_t requiredLength = simdutf::utf8_length_from_utf16le(source);
+#endif
 
     if (buffer.size() < requiredLength)
         return convertInternal(source, buffer);
 
+#if CPU(BIG_ENDIAN)
+    auto result = simdutf::convert_utf16be_to_utf8_with_errors(source, buffer);
+#else
     auto result = simdutf::convert_utf16le_to_utf8_with_errors(source, buffer);
+#endif
 
     if (result.error == simdutf::error_code::SUCCESS) [[likely]]
         return { ConversionResultCode::Success, buffer.first(result.count), source.size() };
 
+#if CPU(BIG_ENDIAN)
+    size_t length = simdutf::convert_valid_utf16be_to_utf8(source.first(result.count), buffer);
+#else
     size_t length = simdutf::convert_valid_utf16le_to_utf8(source.first(result.count), buffer);
+#endif
     return { ConversionResultCode::SourceInvalid, buffer.first(length), result.count };
 }
 
@@ -197,12 +209,20 @@ size_t lengthUTF8(std::span<const Latin1Character> source)
 
 size_t lengthUTF8(std::span<const char16_t> source)
 {
+#if CPU(BIG_ENDIAN)
+    return simdutf::utf8_length_from_utf16be_with_replacement(source).count;
+#else
     return simdutf::utf8_length_from_utf16le_with_replacement(source).count;
+#endif
 }
 
 size_t lengthUTF8AssumingWellFormed(std::span<const char16_t> source)
 {
+#if CPU(BIG_ENDIAN)
+    return simdutf::utf8_length_from_utf16be(source);
+#else
     return simdutf::utf8_length_from_utf16le(source);
+#endif
 }
 
 // simdutf only reads the source and writes to the buffer, but the static analyzer cannot follow its dispatch.
@@ -216,13 +236,21 @@ SUPPRESS_NODELETE void convertIntoBuffer(std::span<const Latin1Character> source
 SUPPRESS_NODELETE bool convertWellFormedIntoBuffer(std::span<const char16_t> source, std::span<char8_t> buffer)
 {
     ASSERT(buffer.size() >= lengthUTF8AssumingWellFormed(source));
+#if CPU(BIG_ENDIAN)
+    return simdutf::convert_utf16be_to_utf8_with_errors(source, buffer).error == simdutf::error_code::SUCCESS;
+#else
     return simdutf::convert_utf16le_to_utf8_with_errors(source, buffer).error == simdutf::error_code::SUCCESS;
+#endif
 }
 
 SUPPRESS_NODELETE void convertReplacingUnpairedSurrogatesIntoBuffer(std::span<const char16_t> source, std::span<char8_t> buffer)
 {
     ASSERT_WITH_SECURITY_IMPLICATION(buffer.size() == lengthUTF8(source));
+#if CPU(BIG_ENDIAN)
+    auto written = simdutf::convert_utf16be_to_utf8_with_replacement(source, buffer);
+#else
     auto written = simdutf::convert_utf16le_to_utf8_with_replacement(source, buffer);
+#endif
     ASSERT_UNUSED(written, written == buffer.size());
 }
 
